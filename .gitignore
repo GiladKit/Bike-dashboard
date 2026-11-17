@@ -1,0 +1,31 @@
+# Per-machine settings, written by "server.py --setup" and the Settings panel.
+# settings.example.json is the template that is kept in git.
+settings.json
+
+# Written by server.py while it runs
+logs/
+**/setup/camera-*.jpg
+
+# MediaMTX programs: install.sh downloads them on the Pi; on Windows see the README
+**/mediamtx/mediamtx
+**/mediamtx/mediamtx.exe
+**/mediamtx/*.zip
+**/mediamtx/*.tar.gz
+
+# Ride recordings belong on the monitor computer, not in git
+*.mp4
+*.webm
+*.crswap
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Operating systems and editors
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

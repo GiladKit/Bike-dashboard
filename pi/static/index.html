@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bike Dashboard</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <div id="alarm-overlay"></div>
+
+  <header>
+    <h1>Bike Dashboard</h1>
+    <div class="pills">
+      <span class="pill" id="pill-ws">LINK</span>
+      <span class="pill" id="pill-front">FRONT</span>
+      <span class="pill" id="pill-rear">REAR</span>
+      <span class="pill" id="pill-imu">IMU</span>
+      <span class="pill" id="pill-gps">GPS</span>
+      <button id="btn-sound" title="Alarm sound">🔇</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="cams">
+      <figure class="cam" id="box-front">
+        <img id="cam-front" alt="front camera">
+        <figcaption>FRONT</figcaption>
+        <div class="nosignal">NO SIGNAL</div>
+      </figure>
+      <figure class="cam" id="box-rear">
+        <img id="cam-rear" alt="rear camera">
+        <figcaption>REAR <label><input type="checkbox" id="mirror-rear" checked> mirror</label></figcaption>
+        <div class="nosignal">NO SIGNAL</div>
+      </figure>
+    </section>
+
+    <section class="bottom">
+      <div class="panel map-panel">
+        <div id="map"></div>
+        <label class="follow"><input type="checkbox" id="follow" checked> follow</label>
+      </div>
+
+      <div class="panel dash">
+        <div class="speed"><span id="speed">--</span><small>km/h</small></div>
+        <div class="stats">
+          <div><b id="course">--</b><small>heading</small></div>
+          <div><b id="alt">--</b><small>alt m</small></div>
+          <div><b id="sats">--</b><small>sats</small></div>
+          <div><b id="longg">--</b><small>accel g</small></div>
+        </div>
+        <div class="attitude">
+          <svg id="avatar" viewBox="0 0 200 190">
+            <line x1="10" y1="180" x2="190" y2="180" class="ground"/>
+            <path id="lean-arc" class="arc" d=""/>
+            <g id="bike" transform="rotate(0 100 180)">
+              <rect x="92" y="122" width="16" height="58" rx="8" class="tire"/>
+              <line x1="100" y1="125" x2="100" y2="100" class="frame"/>
+              <line x1="62" y1="100" x2="138" y2="100" class="bar"/>
+              <path d="M100 118 L100 70" class="rider"/>
+              <path d="M100 78 L72 98 M100 78 L128 98" class="arm"/>
+              <path d="M100 118 L86 140 M100 118 L114 140" class="leg"/>
+              <circle cx="100" cy="52" r="15" class="helmet"/>
+            </g>
+          </svg>
+          <div class="att-values">
+            <div><b id="roll">--</b><small>lean</small></div>
+            <div><b id="pitch">--</b><small>pitch</small></div>
+          </div>
+        </div>
+        <canvas id="gmeter" width="160" height="160" title="G-meter: up = accelerate, down = brake"></canvas>
+      </div>
+
+      <div class="panel events">
+        <h2>Events <button id="btn-clear">clear</button></h2>
+        <ul id="event-list"></ul>
+      </div>
+    </section>
+  </main>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

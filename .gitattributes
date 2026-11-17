@@ -1,0 +1,12 @@
+# Same line endings on every computer: Linux/Pi files keep LF even when cloned on Windows
+# (a CRLF install.sh would not run on the Pi), Windows scripts get CRLF.
+* text=auto
+*.sh      text eol=lf
+*.service text eol=lf
+*.py      text eol=lf
+*.yml     text eol=lf
+*.cmd     text eol=crlf
+*.ps1     text eol=crlf
+*.png  binary
+*.jpg  binary
+*.pdf  binary

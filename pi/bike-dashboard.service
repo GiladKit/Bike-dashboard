@@ -1,0 +1,30 @@
+# Starts the dashboard automatically at boot.
+# Install:
+#   sudo cp bike-dashboard.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now bike-dashboard
+# Logs:
+#   journalctl -u bike-dashboard -f
+#
+# Edit User, WorkingDirectory and the camera paths to match your Pi.
+
+[Unit]
+Description=Bike dashboard (dual camera + telemetry)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=pi
+WorkingDirectory=/home/pi/bike-dashboard/pi
+Environment=PYTHONUNBUFFERED=1
+Environment=CAM_FRONT=/dev/v4l/by-path/REPLACE-ME-front-video-index0
+Environment=CAM_REAR=/dev/v4l/by-path/REPLACE-ME-rear-video-index0
+Environment=VIDEO_SIZE=1920x1080
+Environment=VIDEO_FPS=30
+Environment=SERIAL_PORT=/dev/serial0
+Environment=SERIAL_BAUD=460800
+ExecStart=/usr/bin/python3 server.py
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
