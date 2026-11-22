@@ -1,0 +1,104 @@
+# =============================================================================
+# bike-unit configuration
+#
+# Don't edit device paths here by hand: install.sh writes your camera choices
+# into config.local.yaml, which overrides anything in this file.
+# Any setting can be overridden the same way, e.g. in config.local.yaml:
+#
+#   cameras:
+#     front:
+#       width: 1920
+#       height: 1080
+#
+# After changing settings:  sudo systemctl restart bike-unit
+# =============================================================================
+
+server:
+  port: 8080                 # dashboard:  http://bike-pi:8080
+  ui_rate_hz: 25             # telemetry updates pushed to the browser per second
+
+# ---------------------------------------------------------------- video
+mediamtx:
+  binary: bin/mediamtx       # downloaded by install.sh
+  webrtc_port: 8889          # browsers fetch video from here (WHEP)
+  webrtc_udp_port: 8189      # the actual video packets (UDP)
+  webrtc_tcp_fallback: true  # also offer TCP 8189 when UDP is blocked (slightly more delay)
+  rtsp_port: 8554            # internal only: encoders -> MediaMTX on 127.0.0.1
+  api_port: 9997             # internal only
+
+cameras:
+  front:
+    label: Front
+    device: /dev/video0      # replaced by install.sh with a fixed /dev/v4l/by-path/... name
+    width: 1280
+    height: 720
+    fps: 30
+    bitrate_kbps: 2500
+    gop_frames: 30           # keyframe every 1 s: faster start / recovery after packet loss
+    encoder: hw              # hw = Pi 4 hardware H.264 (h264_v4l2m2m); sw = libx264 (uses CPU)
+    mirror: false            # flip in the dashboard
+    controls:                # v4l2-ctl settings applied before streaming (see: v4l2-ctl -d DEV -l)
+      exposure_dynamic_framerate: 0   # don't drop fps in low light (older kernels: exposure_auto_priority)
+    extra_ffmpeg_args: []
+  rear:
+    label: Rear
+    device: /dev/video2
+    width: 1280
+    height: 720
+    fps: 30
+    bitrate_kbps: 1500
+    gop_frames: 30
+    encoder: hw
+    mirror: true             # rear view shown like a mirror
+    controls:
+      exposure_dynamic_framerate: 0
+    extra_ffmpeg_args: []
+
+# ---------------------------------------------------------------- recording
+recording:
+  enabled: true              # record both cameras from start-up (toggle in the dashboard)
+  path: recordings           # relative to this folder, or an absolute path (e.g. a USB SSD)
+  segment_minutes: 10        # one file per camera every 10 minutes
+  delete_after_hours: 48     # 0 = keep forever (the free-space guard below still applies)
+  min_free_gb: 3             # delete the oldest recordings when free space drops below this
+
+# ---------------------------------------------------------------- sensors
+# Not installed yet. Set enabled: true when the HAT arrives.
+sensors:
+  simulate: false            # true = fake ride data, to test the dashboard without sensors
+
+  imu:
+    enabled: false
+    driver: icm42688         # ICM-42688-P over SPI (only driver so far)
+    spi_bus: 0               # SPI0: GPIO10 MOSI, GPIO9 MISO, GPIO11 SCLK
+    spi_cs: 0                # CE0 = GPIO8
+    spi_speed_hz: 8000000
+    odr_hz: 200              # IMU sample rate (200 or 500 or 1000)
+    # Map chip axes to the bike frame (X forward, Y left, Z up), e.g. ["y", "-x", "z"]
+    axis_map: ["x", "y", "z"]
+    filter_alpha: 0.995      # complementary filter: gyro weight
+
+  gps:
+    enabled: false
+    port: /dev/serial0       # Pi UART: GPIO14 TX, GPIO15 RX
+    baud: 9600
+    ublox_setup: true        # switch a u-blox M8/M9 to 115200 baud + 10 Hz at start-up
+
+# ---------------------------------------------------------------- events
+# Initial thresholds — calibrate on real rides. 1 g = 9.81 m/s².
+events:
+  bump_g: 0.45
+  jolt_g: 1.0
+  brake_g: 0.45
+  brake_min_s: 0.2
+  emergency_window_s: 4.0
+  stop_kmh: 3.0
+  moving_kmh: 8.0
+  stop_hold_s: 2.0
+  fall_deg: 60
+  fall_hold_s: 1.0
+
+# ---------------------------------------------------------------- dashboard
+ui:
+  map_center: [31.95, 35.0]  # where the map starts before the first GPS fix
+  map_zoom: 9
