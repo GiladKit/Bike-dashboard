@@ -49,18 +49,10 @@ pdf = PdfPages(f"{OUT}/bike-telemetry-hat-schematic.pdf")
 # ================================================================ SHEET 1: header + power
 with schemdraw.Drawing(show=False) as d:
     d.config(unit=2, fontsize=9)
-    title((-14, 25), "Sheet 1 of 3 - Raspberry Pi header and power",
-          "Bike Telemetry HAT rev A - 2-layer, 65 x 56.5 mm - all logic on the Pi side is 3.3 V")
-
-    # J1 header: only the pins this HAT uses
+    title((-14, 15), "Sheet 1 of 2 - Stacking header and power",
+          "Bike Telemetry HAT rev A - IMU only; GPS + 4G come from the SIM7600E-H HAT stacked on top")
     J1 = elm.Ic(pins=[
-        elm.IcPin(name="5V", pin="2", side="right", anchorname="p2"),
-        elm.IcPin(name="5V", pin="4", side="right", anchorname="p4"),
-        elm.IcPin(name="3V3 (Pi)", pin="1", side="right", anchorname="p1"),
-        elm.IcPin(name="GPIO14 TXD", pin="8", side="right", anchorname="p8"),
-        elm.IcPin(name="GPIO15 RXD", pin="10", side="right", anchorname="p10"),
-        elm.IcPin(name="GPIO18 PCM_CLK", pin="12", side="right", anchorname="p12"),
-        elm.IcPin(name="GPIO23", pin="16", side="right", anchorname="p16"),
+        elm.IcPin(name="3V3", pin="1", side="right", anchorname="p1"),
         elm.IcPin(name="GPIO10 MOSI", pin="19", side="right", anchorname="p19"),
         elm.IcPin(name="GPIO9 MISO", pin="21", side="right", anchorname="p21"),
         elm.IcPin(name="GPIO25", pin="22", side="right", anchorname="p22"),
@@ -69,19 +61,11 @@ with schemdraw.Drawing(show=False) as d:
         elm.IcPin(name="ID_SD", pin="27", side="right", anchorname="p27"),
         elm.IcPin(name="ID_SC", pin="28", side="right", anchorname="p28"),
         elm.IcPin(name="GND", pin="6,9,14,20,25,30,34,39", side="bottom", anchorname="gnd"),
-    ], size=(4.2, 13), pinspacing=0.9, edgepadH=0.6).theta(0).at((-12, 9)).anchor("p2").label(
-        "J1  2x20 female 2.54 mm\nRaspberry Pi 40-pin header\n(pins not listed: unconnected)",
+    ], size=(4.2, 9), pinspacing=0.9, edgepadH=0.6).theta(0).at((-12, 9)).anchor("p1").label(
+        "J1  2x20 STACKING header, extra-long pins\nAll 40 pins pass through to the SIM7600 HAT\n(5V, UART 8/10, GPIO4, GPIO6: not used here)",
         loc="top", fontsize=9)
     gnd_from(J1.gnd)
-    ln = elm.Line().at(J1.p2).right().length(1.4)
-    elm.Line().at(J1.p4).right().length(1.4)
-    elm.Line().at(ln.end).toy(J1.p4)
-    port(ln.end, "right", "VIN_5V", length=0.8)
-    port(J1.p1, "right", "PI_3V3 (EEPROM only)")
-    port(J1.p8, "right", "PI_TXD")
-    port(J1.p10, "right", "PI_RXD")
-    port(J1.p12, "right", "GPS_PPS")
-    port(J1.p16, "right", "GPS_RST_CTL")
+    port(J1.p1, "right", "PI_3V3")
     port(J1.p19, "right", "PI_MOSI")
     port(J1.p21, "right", "PI_MISO")
     port(J1.p22, "right", "PI_INT")
@@ -90,45 +74,13 @@ with schemdraw.Drawing(show=False) as d:
     port(J1.p27, "right", "ID_SD")
     port(J1.p28, "right", "ID_SC")
 
-    # ---- 5 V input: PTC + bulk cap
-    x0, y0 = 4, 9
-    elm.Dot(open=True).at((x0, y0)).label("VIN_5V", loc="left", color="#0b5394")
-    f = elm.Fuse().at((x0, y0)).right().length(2.4).label("F1\nPTC 0.5 A", loc="top", fontsize=8)
-    elm.Line().at(f.end).right().length(0.6)
-    n5 = (f.end[0] + 0.6, y0)
-    cap_down(n5, "C1\n10 uF")
-    elm.Line().at(n5).right().length(3.0)
-    vin1 = (n5[0] + 3.0, y0)
-
-    # ---- U1 3.3 V LDO
-    U1 = elm.Ic(pins=[
-        elm.IcPin(name="VIN", pin="1", side="left", anchorname="vin"),
-        elm.IcPin(name="EN", pin="3", side="left", anchorname="en"),
-        elm.IcPin(name="VOUT", pin="5", side="right", anchorname="vout"),
-        elm.IcPin(name="NC", pin="4", side="right", anchorname="nc"),
-        elm.IcPin(name="GND", pin="2", side="bottom", anchorname="gnd"),
-    ], size=(2.6, 2.4), pinspacing=0.9).theta(0).at(vin1).anchor("vin").label("U1  AP2112K-3.3\nSOT-23-5, 600 mA", loc="top", fontsize=8)
-    gnd_from(U1.gnd)
-    cap_down((vin1[0] - 1.5, y0), "C2\n1 uF")
-    elm.Line().at(U1.en).left().length(0.4)
-    elm.Line().toy(y0)
-    elm.Dot()
-    o = elm.Line().at(U1.vout).right().length(1.2)
-    cap_down(o.end, "C3\n1 uF")
-    o2 = elm.Line().at(o.end).right().length(1.4)
-    elm.Dot(open=True).at(o2.end).label("+3V3", loc="right", color="#990000")
-    # power LED
-    led_x = o.end[0] + 0.7
-    elm.Dot().at((led_x, y0))
-    r = elm.Resistor().at((led_x, y0)).up().length(1.8).label("R1 1k", loc="bottom", fontsize=8)
-    le = elm.LED().at(r.end).right().length(1.6).label("D1 green\nPOWER", loc="top", fontsize=8)
-    gnd_from(le.end, "down", 0.4)
-
-    # ---- U2 1.8 V LDO
-    x1, y1 = 4, 3
-    elm.Dot(open=True).at((x1, y1)).label("+3V3", loc="left", color="#990000")
-    l1 = elm.Line().at((x1, y1)).right().length(2.2)
-    cap_down((x1 + 1.2, y1), "C4\n1 uF")
+    # ---- U2 1.8 V LDO from the Pi's 3.3 V
+    x1, y1 = 4, 9
+    elm.Dot(open=True).at((x1, y1)).label("PI_3V3", loc="left", color="#990000")
+    l0 = elm.Line().at((x1, y1)).right().length(1.2)
+    cap_down(l0.end, "C1\n10 uF")
+    l1 = elm.Line().at(l0.end).right().length(1.8)
+    cap_down((l0.end[0] + 1.0, y1), "C4\n1 uF")
     U2 = elm.Ic(pins=[
         elm.IcPin(name="VIN", pin="1", side="left", anchorname="vin"),
         elm.IcPin(name="EN", pin="3", side="left", anchorname="en"),
@@ -145,8 +97,15 @@ with schemdraw.Drawing(show=False) as d:
     o2 = elm.Line().at(o.end).right().length(1.4)
     elm.Dot(open=True).at(o2.end).label("+1V8", loc="right", color="#990000")
 
+    # ---- power LED
+    x3, y3 = 4, 3.5
+    elm.Dot(open=True).at((x3, y3)).label("PI_3V3", loc="left", color="#990000")
+    r = elm.Resistor().at((x3, y3)).right().length(2.2).label("R1 1k", loc="top", fontsize=8)
+    le = elm.LED().at(r.end).right().length(1.8).label("D1 green - POWER", loc="top", fontsize=8)
+    gnd_from(le.end, "down", 0.6)
+
     # ---- optional HAT ID EEPROM
-    x2, y2 = 4, -6.5
+    x2, y2 = 4, -5.0
     U6 = elm.Ic(pins=[
         elm.IcPin(name="A0", pin="1", side="left", anchorname="a0"),
         elm.IcPin(name="A1", pin="2", side="left", anchorname="a1"),
@@ -157,24 +116,21 @@ with schemdraw.Drawing(show=False) as d:
         elm.IcPin(name="SCL", pin="6", side="right", anchorname="scl"),
         elm.IcPin(name="SDA", pin="5", side="right", anchorname="sda"),
     ], size=(2.6, 3.4), pinspacing=0.8).theta(0).at((x2 + 2.5, y2)).anchor("a0").label(
-        "U6  CAT24C32WI-GT3 (SOIC-8)\nOPTIONAL HAT ID EEPROM - may be left unpopulated", loc="top", fontsize=8)
+        "U6  CAT24C32WI-GT3 (SOIC-8)\nOPTIONAL HAT ID EEPROM - leave unpopulated while the SIM7600 HAT is stacked", loc="top", fontsize=8)
     for a in ("a0", "a1", "a2", "vss"):
         elm.Line().at(getattr(U6, a)).left().length(0.6)
     elm.Line().at((U6.a0[0] - 0.6, U6.a0[1])).toy(U6.vss)
     gnd_from((U6.a0[0] - 0.6, U6.a0[1]), "down", 0.4)
-    port(U6.vcc, "right", "PI_3V3", length=2.6)
+    port(U6.vcc, "right", "PI_3V3 (C6 100 nF to GND)", length=2.6)
     port(U6.wp, "right", "PI_3V3 via R4 10k (write-protect; TP to GND to program)", length=2.6)
     port(U6.scl, "right", "ID_SC (R3 3.9k pull-up to PI_3V3)", length=2.6)
     port(U6.sda, "right", "ID_SD (R2 3.9k pull-up to PI_3V3)", length=2.6)
-    elm.Label().at((x2 - 0.5, y2 - 4.2)).label(
-        "C6 100 nF from U6 VCC to GND.   PI_3V3 powers ONLY the EEPROM and its pull-ups - never tie it to +3V3.",
-        fontsize=8, halign="left", color="#555555")
     finish(d, "sheet1_power_header", pdf)
 
 # ================================================================ SHEET 2: IMU + level shifter
 with schemdraw.Drawing(show=False) as d:
     d.config(unit=2, fontsize=9)
-    title((-16, 15), "Sheet 2 of 3 - IMU (ICM-20948) at 1.8 V and level shifter to the Pi (3.3 V)",
+    title((-16, 15), "Sheet 2 of 2 - IMU (ICM-20948) at 1.8 V and level shifter to the Pi (3.3 V)",
           "ICM-20948 VDDIO must be 1.71-1.95 V and inputs <= VDDIO + 0.5 V: never connect IMU pins straight to the Pi")
 
     U4 = elm.Ic(pins=[
@@ -209,7 +165,7 @@ with schemdraw.Drawing(show=False) as d:
     v = elm.Line().at(U4.vcca).up().length(0.8)
     elm.Dot(open=True).at(v.end).label("+1V8", loc="top", color="#990000")
     v = elm.Line().at(U4.vccb).up().length(0.8)
-    elm.Dot(open=True).at(v.end).label("+3V3", loc="top", color="#990000")
+    elm.Dot(open=True).at(v.end).label("PI_3V3", loc="top", color="#990000")
     oe = elm.Line().at(U4.oe).down().length(1.0)
     oe2 = elm.Line().at(oe.end).left().length(1.2)
     elm.Dot(open=True).at(oe2.end).label("+1V8 (OE tied to VCCA)", loc="left", color="#990000")
@@ -265,92 +221,6 @@ with schemdraw.Drawing(show=False) as d:
     gnd_from(U3.resv20, "down", 0.6)
     gnd_from(U3.gnd, "down", 0.6)
     finish(d, "sheet2_imu_levelshifter", pdf)
-
-# ================================================================ SHEET 3: GPS
-with schemdraw.Drawing(show=False) as d:
-    d.config(unit=2, fontsize=9)
-    title((-16, 14.5), "Sheet 3 of 3 - GPS (u-blox NEO-M9N) and active antenna",
-          "NEO footprint 12.2 x 16 mm, 24 pads 1.1 mm pitch - keep the RF path short (< 10 mm) and fully surrounded by ground")
-    U5 = elm.Ic(pins=[
-        elm.IcPin(name="VCC", pin="23", side="top", anchorname="vcc", slot="1/3"),
-        elm.IcPin(name="V_BCKP", pin="22", side="top", anchorname="vb", slot="3/3"),
-        elm.IcPin(name="RF_IN", pin="11", side="left", anchorname="rf"),
-        elm.IcPin(name="VCC_RF", pin="9", side="left", anchorname="vccrf"),
-        elm.IcPin(name="LNA_EN", pin="14", side="left", anchorname="lna"),
-        elm.IcPin(name="SAFEBOOT_N", pin="1", side="left", anchorname="sb"),
-        elm.IcPin(name="EXTINT", pin="4", side="left", anchorname="ext"),
-        elm.IcPin(name="TXD1", pin="20", side="right", anchorname="txd"),
-        elm.IcPin(name="RXD1", pin="21", side="right", anchorname="rxd"),
-        elm.IcPin(name="TIMEPULSE", pin="3", side="right", anchorname="tp"),
-        elm.IcPin(name="RESET_N", pin="8", side="right", anchorname="rst"),
-        elm.IcPin(name="SDA", pin="18", side="right", anchorname="sda"),
-        elm.IcPin(name="SCL", pin="19", side="right", anchorname="scl"),
-        elm.IcPin(name="D_SEL", pin="2", side="right", anchorname="dsel"),
-        elm.IcPin(name="VDD_USB", pin="7", side="bottom", anchorname="vusb", slot="1/5"),
-        elm.IcPin(name="USB_DM/DP", pin="5,6", side="bottom", anchorname="usb", slot="3/5"),
-        elm.IcPin(name="GND", pin="10,12,13,24", side="bottom", anchorname="gnd", slot="5/5"),
-    ], size=(5.0, 8.0), pinspacing=1.0).theta(0).at((0, 4)).anchor("txd").label(
-        "U5  u-blox NEO-M9N-00B\nreserved pins 15-17: unconnected", loc="bottom", fontsize=8, ofst=(0, -1.6))
-
-    # supply + backup
-    v = elm.Line().at(U5.vcc).up().length(1.4)
-    elm.Dot(open=True).at(v.end).label("+3V3", loc="top", color="#990000")
-    elm.Label().at((-16, -7.6)).label("U5 supply: C13 10 uF + C14 100 nF at VCC (pin 23), right at the pad.", fontsize=8, halign="left", color="#555555")
-    vb = elm.Line().at(U5.vb).up().length(1.0)
-    jp = elm.Line().at(vb.end).right().length(1.2).label("JP1 centre", loc="top", fontsize=7)
-    elm.Dot().at(jp.end)
-    a = elm.Line().at(jp.end).up().length(0.8)
-    elm.Dot(open=True).at(a.end).label("JP1-A: +3V3 (no battery)", loc="right", color="#990000", fontsize=8)
-    bt = elm.Line().at(jp.end).right().length(1.0)
-    b = elm.BatteryCell().at(bt.end).down().length(1.6).label("BT1 CR1220\n(JP1-B, default)", loc="bottom", fontsize=8)
-    elm.Ground().at(b.end)
-    elm.Label().at((-16, -8.2)).label("JP1: 3-pad solder jumper - bridge B (battery, default) OR A (+3V3 when no battery is fitted), never both.",
-                                       fontsize=8, halign="left", color="#555555")
-
-    # RF chain
-    rf = elm.Line().at(U5.rf).left().length(1.0)
-    cblk = elm.Capacitor().at(rf.end).left().length(1.6).label("C15 47 pF C0G\nDC block", loc="top", fontsize=7)
-    node = elm.Line().at(cblk.end).left().length(1.2)
-    elm.Dot().at(node.end)
-    coax = elm.Line().at(node.end).left().length(1.2)
-    elm.Antenna().at(coax.end).label("J2 U.FL\n(active antenna)", loc="left", fontsize=8)
-    l = elm.Inductor2().at(node.end).down().length(1.8).label("L1 27 nH", loc="left", fontsize=7)
-    elm.Dot().at(l.end)
-    cdec = elm.Capacitor().at(l.end).left().length(1.4).label("C16 10 nF", loc="top", fontsize=7)
-    elm.Ground().at(cdec.end).left()
-    r = elm.Resistor().at(l.end).right().length(1.6).label("R6 10R", loc="bottom", fontsize=7)
-    elm.Line().at(r.end).tox(U5.vccrf)
-    elm.Line().toy(U5.vccrf)
-    elm.Label().at((-16, -8.8)).label("D2 ESD diode (optional, ultra-low capacitance) from J2 centre to GND",
-                                         fontsize=8, halign="left", color="#555555")
-    elm.Label().at((-16, -9.4)).label("RF trace: 50-ohm grounded coplanar waveguide, ground vias every ~1.5 mm",
-                                         fontsize=8, halign="left", color="#555555")
-    for p in ("lna", "ext"):
-        elm.Line().at(getattr(U5, p)).left().length(0.6).label("NC", loc="left", fontsize=7)
-    port(U5.sb, "left", "TP_SAFEBOOT", length=0.8)
-
-    # UART
-    t = elm.Resistor().at(U5.txd).right().length(1.8).label("R7 100R", loc="top", fontsize=7)
-    port(t.end, "right", "PI_RXD", length=0.6)
-    t = elm.Resistor().at(U5.rxd).right().length(1.8).label("R8 100R", loc="top", fontsize=7)
-    port(t.end, "right", "PI_TXD", length=0.6)
-    # PPS + LED driver
-    port(U5.tp, "right", "GPS_PPS (to Pi GPIO18 + Q1 LED driver)", length=2.8)
-    # reset
-    port(U5.rst, "right", "GPS_RST_N (Q2 drain)", length=2.8)
-    port(U5.sda, "right", "TP_SDA", length=0.8)
-    port(U5.scl, "right", "TP_SCL", length=0.8)
-    elm.Line().at(U5.dsel).right().length(0.6).label("open = UART", loc="right", fontsize=7)
-    gnd_from(U5.vusb, "down", 0.6)
-    elm.Line().at(U5.usb).down().length(0.6).label("NC", loc="bottom", fontsize=7)
-    gnd_from(U5.gnd, "down", 0.6)
-
-    elm.Label().at((-16, -10.0)).label(
-        "PPS LED: Q1 2N7002 gate = GPS_PPS (R9 100k to GND), drain -> D3 blue LED -> R10 1k -> +3V3\n"
-        "GPS reset: Q2 2N7002 gate = GPS_RST_CTL (Pi GPIO23, R11 100k to GND), drain = RESET_N, source = GND\n"
-        "   -> GPIO23 high = reset; low (default at boot) = GPS runs.  TP on RESET_N.",
-        fontsize=8, halign="left", color="#333333")
-    finish(d, "sheet3_gps", pdf)
 
 pdf.close()
 print("done")

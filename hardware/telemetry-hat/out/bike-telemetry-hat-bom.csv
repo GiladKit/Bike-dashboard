@@ -1,0 +1,16 @@
+Reference,Quantity,Manufacturer,Manufacturer Part Number,Description,Package,Populate
+U3,1,TDK InvenSense,ICM-20948,9-axis IMU (already owned),QFN-24 3x3mm,Yes (owned)
+U4,1,Texas Instruments,TXB0108PWR,8-bit level shifter 1.8V-3.3V,TSSOP-20,Yes
+U2,1,Diodes Inc,AP2112K-1.8TRG1,LDO 1.8V 600mA,SOT-23-5,Yes
+U6,1,onsemi,CAT24C32WI-GT3,32kbit I2C EEPROM (HAT ID),SOIC-8,DNP
+J1,1,Adafruit,2223,2x20 stacking header extra-long pins,Through-hole,Yes
+D1,1,Lite-On,LTST-C191KGKT,Green LED,0603,Yes
+C1,1,Murata,GRM21BR61A106KE19L,10uF 10V X5R,0805,Yes
+"C4,C5,C11",3,Murata,GRM188R71C105KA12D,1uF 16V X7R,0603,Yes
+"C7,C8,C9,C10,C12",5,Murata,GRM188R71H104KA93D,100nF 50V X7R,0603,Yes
+C6,1,Murata,GRM188R71H104KA93D,100nF 50V X7R (EEPROM),0603,DNP
+R1,1,Yageo,RC0603FR-071KL,1k 1%,0603,Yes
+R5,1,Yageo,RC0603FR-07100KL,100k 1%,0603,Yes
+"R2,R3",2,Yageo,RC0603FR-073K9L,3.9k 1% (EEPROM pull-ups),0603,DNP
+R4,1,Yageo,RC0603FR-0710KL,10k 1% (EEPROM WP),0603,DNP
+-,1,Waveshare,SIM7600E-H 4G HAT (SKU 14952),4G LTE Cat-4 HAT with GPS (stacks on top),-,Yes
