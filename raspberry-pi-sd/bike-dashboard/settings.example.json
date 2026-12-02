@@ -1,0 +1,13 @@
+{
+  "cam_front": "/dev/v4l/by-path/platform-fd500000.pcie-pci-0000:01:00.0-usb-0:1.1:1.0-video-index0",
+  "cam_rear": "/dev/v4l/by-path/platform-fd500000.pcie-pci-0000:01:00.0-usb-0:1.2:1.0-video-index0",
+  "video_size": "1280x720",
+  "video_fps": 30,
+  "video_mode": "webrtc",
+  "encoder": "v4l2m2m",
+  "bitrate_kbps": {"front": 2500, "rear": 1200},
+  "rotate_180": [],
+  "serial_port": "auto",
+  "serial_baud": "auto",
+  "port": 8080
+}

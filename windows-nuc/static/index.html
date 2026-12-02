@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bike Dashboard</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="/static/style.css?v=7">
+</head>
+<body class="layout-side">
+  <div id="alarm-overlay"></div>
+
+  <header>
+    <h1>Bike Dashboard</h1>
+    <div class="pills">
+      <span class="pill" id="pill-ws">LINK</span>
+      <span class="pill" id="pill-front">FRONT</span>
+      <span class="pill" id="pill-rear">REAR</span>
+      <span class="pill" id="pill-imu">IMU</span>
+      <span class="pill" id="pill-head">HEAD</span>
+      <span class="pill" id="pill-gps">GPS</span>
+      <button id="btn-sound" title="Alarm sound">🔇</button>
+      <button id="btn-settings" title="Video, picture and layout settings" aria-controls="settings">⚙ Settings</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="cams">
+      <figure class="cam" id="box-front">
+        <img id="cam-front" alt="front camera">
+        <video id="vid-front" muted autoplay playsinline hidden></video>
+        <figcaption>FRONT <button class="swap" title="Swap the big and small picture">⇄</button></figcaption>
+        <div class="nosignal">NO SIGNAL</div>
+      </figure>
+      <figure class="cam" id="box-rear">
+        <img id="cam-rear" alt="rear camera">
+        <video id="vid-rear" muted autoplay playsinline hidden></video>
+        <figcaption>REAR <label><input type="checkbox" id="mirror-rear" checked> mirror</label>
+          <button class="swap" title="Swap the big and small picture">⇄</button></figcaption>
+        <div class="nosignal">NO SIGNAL</div>
+      </figure>
+    </section>
+
+    <section class="bottom">
+      <div class="panel map-panel">
+        <div id="map"></div>
+        <label class="follow"><input type="checkbox" id="follow" checked> follow</label>
+      </div>
+
+      <div class="panel dash">
+        <div class="dash-top">
+          <div class="speed"><span id="speed">--</span><small>km/h</small></div>
+          <!-- Where the rider looks, from the helmet sensor: the helmet seen from above, front = up -->
+          <div class="head-gauge stale" id="head-gauge" title="Where the rider is looking (helmet sensor)">
+            <svg id="headview" viewBox="0 0 120 84" role="img" aria-label="Rider's head seen from above">
+              <path class="hv-arc" d="M18 66 A42 42 0 0 1 102 66"/>
+              <path class="hv-zone" d="M30.3 36.3 A42 42 0 0 1 89.7 36.3"/>
+              <line class="hv-tick" x1="60" y1="20" x2="60" y2="27"/>
+              <line class="hv-tick" x1="27.5" y1="33.5" x2="32.4" y2="38.4"/>
+              <line class="hv-tick" x1="92.5" y1="33.5" x2="87.6" y2="38.4"/>
+              <text class="hv-lbl" x="9" y="70">L</text><text class="hv-lbl" x="106" y="70">R</text>
+              <g id="hv-head" transform="rotate(0 60 66)">
+                <line class="hv-gaze" x1="60" y1="52" x2="60" y2="26"/>
+                <ellipse class="hv-helmet" cx="60" cy="66" rx="12" ry="14"/>
+                <path class="hv-visor" d="M50.5 59 Q60 50.5 69.5 59"/>
+              </g>
+            </svg>
+            <div class="hv-text"><b id="head-look">--</b><small id="head-more">head</small></div>
+          </div>
+          <canvas id="gmeter" width="160" height="160" title="G-meter: up = accelerate, down = brake"></canvas>
+        </div>
+        <div class="stats">
+          <div><b id="course">--</b><small>heading</small></div>
+          <div><b id="alt">--</b><small>alt m</small></div>
+          <div><b id="sats">--</b><small>sats</small></div>
+          <div><b id="longg">--</b><small>accel g</small></div>
+        </div>
+        <div class="attitude">
+          <!-- Rider seen from behind. The group #bike leans around the tyre's contact point (100,180). -->
+          <svg id="avatar" viewBox="-36 18 272 174" role="img" aria-label="Lean angle: rider seen from behind">
+            <defs>
+              <linearGradient id="g-tire" x1="0" x2="1">
+                <stop offset="0" stop-color="#050505"/><stop offset=".42" stop-color="#3b3d40"/>
+                <stop offset=".62" stop-color="#1b1c1e"/><stop offset="1" stop-color="#050505"/>
+              </linearGradient>
+              <linearGradient id="g-jacket" x1="0" x2="1">
+                <stop offset="0" stop-color="#0b2f3b"/><stop offset=".5" stop-color="#1a6a85"/><stop offset="1" stop-color="#0b2f3b"/>
+              </linearGradient>
+              <linearGradient id="g-pants" x1="0" x2="1">
+                <stop offset="0" stop-color="#121519"/><stop offset=".5" stop-color="#2e353d"/><stop offset="1" stop-color="#121519"/>
+              </linearGradient>
+              <radialGradient id="g-helmet" cx=".36" cy=".28" r=".8">
+                <stop offset="0" stop-color="#7d8a96"/><stop offset=".5" stop-color="#2a3138"/><stop offset="1" stop-color="#0b0e11"/>
+              </radialGradient>
+              <linearGradient id="g-tail" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#3d4651"/><stop offset="1" stop-color="#14181d"/>
+              </linearGradient>
+              <linearGradient id="g-metal" x1="0" x2="1">
+                <stop offset="0" stop-color="#53585e"/><stop offset=".45" stop-color="#cdd2d7"/><stop offset="1" stop-color="#454a50"/>
+              </linearGradient>
+              <linearGradient id="g-road" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#2a3038"/><stop offset="1" stop-color="#14181d"/>
+              </linearGradient>
+            </defs>
+
+            <rect x="-36" y="180" width="272" height="12" fill="url(#g-road)"/>
+            <line x1="-36" y1="180" x2="236" y2="180" class="ground"/>
+            <g id="lean-scale"></g>
+            <path id="lean-arc" class="arc" d=""/>
+            <path id="max-l" class="maxmark" d="M100 58 l-4.5 -9 h9 z" visibility="hidden"/>
+            <path id="max-r" class="maxmark" d="M100 58 l-4.5 -9 h9 z" visibility="hidden"/>
+
+            <g id="bike" transform="rotate(0 100 180)">
+              <ellipse cx="100" cy="180" rx="22" ry="3" fill="#000" opacity=".45"/>
+              <!-- handlebar and mirrors (behind the rider) -->
+              <line x1="56" y1="80" x2="144" y2="80" stroke="#8c949c" stroke-width="3.5" stroke-linecap="round"/>
+              <path d="M64 79 L55 61 M136 79 L145 61" stroke="#6b7178" stroke-width="2" fill="none"/>
+              <ellipse cx="52" cy="57" rx="9" ry="5.5" fill="#1a1d21" stroke="#8c949c" stroke-width="1.2"/>
+              <ellipse cx="148" cy="57" rx="9" ry="5.5" fill="#1a1d21" stroke="#8c949c" stroke-width="1.2"/>
+              <!-- rear tyre with tread, swingarm, exhaust -->
+              <rect x="87" y="119" width="26" height="61" rx="12" fill="url(#g-tire)"/>
+              <path d="M93 148 l7 -4 l7 4 M93 158 l7 -4 l7 4 M93 168 l7 -4 l7 4" fill="none" stroke="#000" stroke-opacity=".6" stroke-width="1.6"/>
+              <rect x="79" y="133" width="7" height="16" rx="2" fill="#30363d"/>
+              <rect x="114" y="133" width="7" height="16" rx="2" fill="#30363d"/>
+              <rect x="119" y="115" width="17" height="23" rx="7" fill="url(#g-metal)"/>
+              <circle cx="127.5" cy="123" r="5" fill="#141414" stroke="#3a3a3a" stroke-width="1"/>
+              <!-- legs, knee sliders, boots -->
+              <path d="M90 99 L70 118 L77 139" class="leg"/>
+              <path d="M110 99 L130 118 L123 139" class="leg"/>
+              <ellipse cx="69" cy="118" rx="4.5" ry="5.5" fill="#c9ced3"/>
+              <ellipse cx="131" cy="118" rx="4.5" ry="5.5" fill="#c9ced3"/>
+              <path d="M70 135 h13 l2 9 h-17 z M117 135 h13 l2 9 h-17 z" fill="#0b0c0e"/>
+              <!-- back, stripes, spine protector -->
+              <path d="M83 100 C80 84 79 68 82 59 Q100 51 118 59 C121 68 120 84 117 100 Z" fill="url(#g-jacket)"/>
+              <path class="accent" d="M85 63 L88.5 97 M115 63 L111.5 97" fill="none" stroke-width="2.5"/>
+              <path d="M95 60 Q100 58 105 60 L104 93 Q100 95 96 93 Z" fill="#000" opacity=".22"/>
+              <!-- arms and gloves -->
+              <path d="M85 62 L67 71 L58 79" class="arm"/>
+              <path d="M115 62 L133 71 L142 79" class="arm"/>
+              <circle cx="57" cy="80" r="4.8" fill="#0e1012"/>
+              <circle cx="143" cy="80" r="4.8" fill="#0e1012"/>
+              <!-- helmet: tilts with the rider's real head when the helmet sensor is connected -->
+              <g id="helmet" transform="rotate(0 100 57)">
+                <rect x="95" y="52" width="10" height="7" rx="3" fill="#0e1012"/>
+                <ellipse cx="100" cy="41" rx="14" ry="15.5" fill="url(#g-helmet)" stroke="#05070a" stroke-width=".8"/>
+                <path class="accent-fill" d="M98.2 26 h3.6 v30 h-3.6 z"/>
+                <path d="M90 36 Q100 31 110 36 L109 39 Q100 35 91 39 Z" fill="#0d1013"/>
+              </g>
+              <!-- belt, tail section, lights, plate -->
+              <rect x="84" y="95" width="32" height="7" rx="3" fill="#1c2026"/>
+              <path d="M74 101 L126 101 L119 117 L81 117 Z" fill="url(#g-tail)"/>
+              <rect x="89" y="106" width="22" height="4.5" rx="2" fill="#ff3b30"/>
+              <rect x="91" y="106.6" width="18" height="1.4" rx=".7" fill="#ff9a92"/>
+              <rect x="75" y="104" width="6" height="3" rx="1.5" fill="#f5a623"/>
+              <rect x="119" y="104" width="6" height="3" rx="1.5" fill="#f5a623"/>
+              <rect x="90" y="118.5" width="20" height="10" rx="1.2" fill="#f2d21b" stroke="#222" stroke-width=".6"/>
+              <path d="M93 121.7 h14 M93 125 h14" stroke="#222" stroke-width="1" opacity=".5"/>
+            </g>
+          </svg>
+        </div>
+        <div class="att-values">
+          <div><b id="roll">--</b><small>lean</small></div>
+          <div><b id="pitch">--</b><small>pitch</small></div>
+          <div title="Click to reset"><b id="maxlean" class="click">--</b><small>max L / R (click resets)</small></div>
+        </div>
+      </div>
+
+      <div class="panel events">
+        <h2>Events <button id="btn-clear">clear</button></h2>
+        <ul id="event-list"></ul>
+      </div>
+    </section>
+  </main>
+
+  <!-- ============================== SETTINGS PANEL ============================== -->
+  <aside id="settings" aria-label="Settings" aria-hidden="true">
+    <div class="set-head"><b>Settings</b><button id="set-close" aria-label="Close settings">✕</button></div>
+    <div class="set-body">
+      <h3>Live link</h3>
+      <div class="live" id="live"></div>
+      <p class="hint">Round trip = network delay there and back. Buffer = how long this browser holds frames
+        to smooth out the network. Picture delay ≈ ½ round trip + buffer + about 0.1 s for camera and encoder.</p>
+
+      <h3>Quick choice</h3>
+      <div class="presets">
+        <button data-preset="lowdelay">Lowest delay</button>
+        <button data-preset="balanced">Balanced</button>
+        <button data-preset="quality">Best picture</button>
+      </div>
+      <p class="hint">Lowest delay: 720p and less data, for weak 4G. Best picture: 1080p and double the data;
+        needs a good connection. Then press <b>Apply to the NUC</b>.</p>
+
+      <h3>Video from the NUC <span class="dimtag">everyone watching</span></h3>
+      <div class="row"><label for="s-mode">Mode</label>
+        <select id="s-mode">
+          <option value="webrtc">Internet: H.264 over WebRTC</option>
+          <option value="mjpeg">Same network only: MJPEG, full quality</option>
+        </select></div>
+      <div class="row"><label for="s-size">Resolution</label><select id="s-size"></select></div>
+      <div class="row"><label for="s-fps">Frame rate</label><select id="s-fps"></select></div>
+      <div class="row webrtc-only"><label for="s-br-front">Front bitrate</label>
+        <input type="range" id="s-br-front" min="300" max="12000" step="100"><output id="o-br-front"></output></div>
+      <div class="row webrtc-only"><label for="s-br-rear">Rear bitrate</label>
+        <input type="range" id="s-br-rear" min="300" max="12000" step="100"><output id="o-br-rear"></output></div>
+      <div class="row webrtc-only"><label for="s-key">Full picture every</label><select id="s-key"></select></div>
+      <div class="row webrtc-only"><label for="s-quality">Encoder</label>
+        <select id="s-quality">
+          <option value="fast">Fastest (least delay)</option>
+          <option value="balanced">Balanced</option>
+          <option value="best">Best quality per bit</option>
+        </select></div>
+      <div class="row webrtc-only"><label for="s-auto">Adapt to the connection</label>
+        <input type="checkbox" id="s-auto"><span></span></div>
+      <p class="hint" id="auto-now">Automatic quality: checking…</p>
+      <p class="hint">With "Adapt to the connection" on, the NUC lowers resolution, bitrate and frame rate by itself
+        when a viewer's video stops arriving or loses packets (weak 4G, a slow relay, several viewers), and goes
+        back up to the quality set here once the connection is good again. Every viewer and every open tab
+        downloads its own copy, so close tabs you don't need.</p>
+      <p class="hint">On a weak connection, lower bitrate and resolution first: that removes most stutter and delay.
+        A full picture more often heals glitches sooner but costs data. Fewer frames per second saves data
+        but makes motion less smooth.</p>
+
+      <h3>Picture <span class="dimtag" id="pic-tag">made on the NUC, everyone sees it</span></h3>
+      <div class="seg" id="pic-cam">
+        <button data-cam="front" class="on">Front camera</button><button data-cam="rear">Rear camera</button>
+      </div>
+      <div class="row"><label for="p-brightness">Brightness</label>
+        <input type="range" id="p-brightness" min="-0.3" max="0.3" step="0.01"><output id="o-brightness"></output></div>
+      <div class="row"><label for="p-contrast">Contrast</label>
+        <input type="range" id="p-contrast" min="0.5" max="2" step="0.05"><output id="o-contrast"></output></div>
+      <div class="row"><label for="p-saturation">Colour</label>
+        <input type="range" id="p-saturation" min="0" max="2" step="0.05"><output id="o-saturation"></output></div>
+      <div class="row pic-src"><label for="p-gamma">Shadows (gamma)</label>
+        <input type="range" id="p-gamma" min="0.5" max="2.5" step="0.05"><output id="o-gamma"></output></div>
+      <div class="row pic-src"><label for="p-sharpness">Sharpness</label>
+        <input type="range" id="p-sharpness" min="0" max="1.5" step="0.1"><output id="o-sharpness"></output></div>
+      <div class="row"><label for="p-rot">Upside down</label><input type="checkbox" id="p-rot"><span></span></div>
+      <div class="row"><span></span><button id="p-reset">Reset this camera</button><span></span></div>
+      <p class="hint" id="pic-hint">Shadows above 1.0 brightens dark areas without washing out the sky.
+        Every change restarts that video for about two seconds.</p>
+
+      <h3>Motion sensor <span class="dimtag" id="imu-tag">checking…</span></h3>
+      <div class="row"><label for="i-x">X arrow points</label>
+        <select id="i-x">
+          <option value="forward">Forward</option><option value="backward">Backward</option>
+          <option value="left">Left</option><option value="right">Right</option>
+          <option value="up">Up</option><option value="down">Down</option>
+        </select></div>
+      <div class="row"><label for="i-z">Z arrow points</label>
+        <select id="i-z">
+          <option value="up">Up</option><option value="down">Down</option>
+          <option value="forward">Forward</option><option value="backward">Backward</option>
+          <option value="left">Left</option><option value="right">Right</option>
+        </select></div>
+      <div class="row"><span></span><button id="i-level">Set level now</button><span></span></div>
+      <p class="hint">Set X and Z to where the arrows printed on the sensor point on the bike, and Apply.
+        Then hold the bike upright (off the side stand), keep it still and press <b>Set level now</b>.
+        The lean angle is right in corners only with a GPS fix; without one it reads too low in long corners.</p>
+      <p class="hint" id="imu-msg"></p>
+
+      <h3>Helmet sensor <span class="dimtag" id="head-tag">checking…</span></h3>
+      <div class="row"><label for="h-x">X arrow points</label>
+        <select id="h-x">
+          <option value="forward">Forward</option><option value="backward">Backward</option>
+          <option value="left">Left</option><option value="right">Right</option>
+          <option value="up">Up</option><option value="down">Down</option>
+        </select></div>
+      <div class="row"><label for="h-z">Z arrow points</label>
+        <select id="h-z">
+          <option value="up">Up</option><option value="down">Down</option>
+          <option value="forward">Forward</option><option value="backward">Backward</option>
+          <option value="left">Left</option><option value="right">Right</option>
+        </select></div>
+      <div class="row"><span></span><button id="h-center">Center head now</button><span></span></div>
+      <p class="hint">Fix the Bluetooth sensor to the helmet and set where its arrows point when the rider looks
+        ahead (seen from the rider), then Apply. With the rider sitting upright on the upright bike and looking
+        straight ahead, press <b>Center head now</b>. The look direction slowly re-centres by itself, so a glance
+        shows clearly but drift never builds up.</p>
+      <p class="hint" id="head-msg"></p>
+
+      <h3>This screen only</h3>
+      <div class="row"><label for="v-layout">Layout</label>
+        <select id="v-layout">
+          <option value="side">Big front, small rear beside it</option>
+          <option value="pip">Rear inside the front picture</option>
+          <option value="equal">Both the same size</option>
+        </select></div>
+      <div class="row webrtc-only"><label for="v-transport">Video transport</label>
+        <select id="v-transport">
+          <option value="auto">Automatic (UDP, TCP when packets get lost)</option>
+          <option value="udp">UDP: least delay</option>
+          <option value="tcp">TCP: no lost packets, a little more delay</option>
+        </select></div>
+      <p class="hint">On 4G through a Tailscale relay, UDP can lose many packets and the picture freezes or
+        smears. TCP sends lost packets again. Automatic switches this browser to TCP when that happens.</p>
+      <div class="row"><label for="v-lowlat">Low-delay playback</label><input type="checkbox" id="v-lowlat"><span></span></div>
+      <p class="hint" id="lowlat-hint">Shows frames as soon as they arrive instead of buffering. Works in Chrome
+        and Edge; Safari manages its buffer by itself. Can stutter on a bad connection.</p>
+    </div>
+    <div class="set-foot">
+      <button id="set-apply" class="primary" disabled>Apply to the NUC</button>
+      <span id="set-msg" class="hint"></span>
+    </div>
+  </aside>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="/static/app.js?v=7"></script>
+</body>
+</html>

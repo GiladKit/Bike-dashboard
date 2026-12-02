@@ -1,0 +1,21 @@
+BIKE DASHBOARD - RASPBERRY PI 4 SD CARD
+=======================================
+
+1. Write "Raspberry Pi OS (64-bit)" to the SD card with Raspberry Pi Imager.
+   In its settings: hostname bike-pi, your user + password, Wi-Fi (country IL), enable SSH.
+
+2. Take the card out and put it back in. A drive called "bootfs" appears.
+   Copy the folder "bike-dashboard" (next to this file) onto it.
+
+3. Put the card in the Pi, plug in the cameras and GPS, power on, wait 2 minutes.
+
+4. From the Mac Terminal:
+       ssh yourname@bike-pi.local
+       sudo bash /boot/firmware/bike-dashboard/install.sh --ai --claude
+
+   (--ai = AI/vision toolkit, --claude = Claude Code; leave them out if you don't want them.)
+
+5. Watch:  http://bike-pi.local:8080   (same network)
+           http://bike-pi:8080         (anywhere, with Tailscale on the Mac)
+
+Full guide: bike-dashboard/README-PI.md

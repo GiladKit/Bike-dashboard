@@ -1,0 +1,13 @@
+{
+  "cam_front": "@device_pnp_\\\\?\\usb#vid_0c45&pid_6366&mi_00#6&33286965&0&0000#{65e8773d-8f56-11d0-a3b9-00a0c9223196}\\global",
+  "cam_rear": "@device_pnp_\\\\?\\usb#vid_0c45&pid_6366&mi_00#7&d2e721e&0&0000#{65e8773d-8f56-11d0-a3b9-00a0c9223196}\\global",
+  "video_size": "1920x1080",
+  "video_fps": 30,
+  "video_mode": "webrtc",
+  "encoder": "qsv",
+  "bitrate_kbps": {"front": 3000, "rear": 1500},
+  "rotate_180": [],
+  "serial_port": "COM3",
+  "serial_baud": "4800",
+  "port": 8080
+}

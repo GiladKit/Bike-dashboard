@@ -14,6 +14,8 @@
 | `esp32/telemetry_hat/` | ESP32 firmware: IMU at 200 Hz, lean/pitch fusion, peak tracking, GPS parsing, sends 50 Hz JSON to the Pi |
 | `pi/server.py` | Pi server: camera pass-through, UART reader, event detector, WebSocket |
 | `pi/static/` | Web GUI (open in any browser on the same network) |
+| `windows-nuc/` | Same dashboard for a **Windows PC / Intel NUC** with the cameras and a USB GPS plugged into it. Setup guide: [windows-nuc/README-WINDOWS.md](windows-nuc/README-WINDOWS.md) |
+| `raspberry-pi-sd/` | The new dashboard (WebRTC, Settings panel, rider view) for a **Raspberry Pi 4**: copy `bike-dashboard/` onto the SD card's bootfs drive and run its `install.sh`. Guide: [raspberry-pi-sd/bike-dashboard/README-PI.md](raspberry-pi-sd/bike-dashboard/README-PI.md). `server.py` is the same file as in `windows-nuc/` |
 
 ## Why it's built this way (latency vs. quality)
 

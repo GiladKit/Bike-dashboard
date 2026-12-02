@@ -1,0 +1,57 @@
+# MediaMTX configuration for the bike computer - the Windows NUC or the Raspberry Pi 4
+# (used when "video_mode" is "webrtc"). server.py starts mediamtx/mediamtx(.exe) with this file;
+# you don't run it yourself.
+#
+#   camera --ffmpeg (H.264)--> RTSP 127.0.0.1:8554/front|rear --> MediaMTX --WebRTC--> browser
+#
+# The browser never talks to MediaMTX's web port directly: server.py forwards the WebRTC
+# handshake (/whep/front, /whep/rear on port 8080). Only the video itself flows from
+# port 8189 (UDP, or TCP as a fallback) to the viewer, so the firewall needs 8080 + 8189.
+# Over Tailscale that works from any network; nothing is opened on the router.
+#
+# Tested with MediaMTX v1.21.3 on Windows 11, 2026-12-01.
+
+logLevel: warn
+logDestinations: [stdout]
+
+# ---- what listens where ---------------------------------------------------------------
+api: true
+apiAddress: 127.0.0.1:9997      # server.py reads stream status here; this PC only
+metrics: false
+pprof: false
+playback: false
+rtmp: false
+hls: false
+srt: false
+moq: false
+
+rtsp: true                      # ffmpeg publishes the cameras here; this PC only
+rtspAddress: 127.0.0.1:8554
+rtspTransports: [tcp]
+
+webrtc: true
+webrtcAddress: 127.0.0.1:8889   # WHEP handshake, reached only through server.py
+webrtcLocalUDPAddress: :8189    # the video to viewers (LAN and Tailscale)
+webrtcLocalTCPAddress: :8189    # same over TCP, for networks that block UDP
+webrtcIPsFromInterfaces: true   # offer every interface: Wi-Fi, Ethernet, Tailscale (100.x)
+webrtcAdditionalHosts: []
+webrtcICEServers2: []
+
+# ---- who may do what (all requests come from this PC: ffmpeg and server.py) ------------
+authInternalUsers:
+  - user: any
+    pass:
+    ips: ["127.0.0.1", "::1"]
+    permissions:
+      - action: publish
+        path:
+      - action: read
+        path:
+      - action: api
+
+# ---- streams ------------------------------------------------------------------------
+paths:
+  front:
+    source: publisher
+  rear:
+    source: publisher

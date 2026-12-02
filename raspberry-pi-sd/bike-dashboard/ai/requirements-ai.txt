@@ -1,0 +1,5 @@
+# AI toolkit for the Pi. install.sh --ai sets this up; this file is the record of what goes in.
+# From Raspberry Pi OS (apt, built for the Pi):  python3-numpy python3-opencv python3-pil
+# Into /opt/bike-dashboard/ai/venv (pip, made with --system-site-packages so it sees the apt ones):
+onnxruntime
+ai-edge-litert
