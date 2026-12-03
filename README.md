@@ -1,139 +1,129 @@
-# Bike Dashboard — dual camera + GPS/IMU telemetry
+# Bike remote-accompaniment dashboard
+
+EE final project. A motorcycle carries two USB cameras (front and rear), GPS, a motion sensor (IMU) and an
+optional helmet sensor. An instructor watches the live video, map, speed, lean angle and events (jolts,
+hard braking, emergency stops, falls) from any network. They tick driving tasks as the rider does them,
+record the ride on their own computer, and review it afterwards.
 
 ```
- [IMX291 front] ─USB─┐                                   ┌─ front cam  (MJPEG)
- [IMX291 rear ] ─USB─┤                                   ├─ rear cam   (MJPEG)
-                     ├─ Raspberry Pi 4 ── server.py ─HTTP─┤
- [GPS]─UART─┐        │        ▲                          ├─ map, speed, heading
-            ├─ ESP32 ─UART────┘                          ├─ lean avatar, G-meter
- [IMU]─I2C──┘   (200 Hz fusion, 50 Hz JSON)              └─ events (WebSocket)
+ [front camera] ─USB─┐                                                   ┌─ front + rear video (WebRTC)
+ [rear camera ] ─USB─┤   Windows NUC  or  Raspberry Pi 4                 ├─ map, speed, heading
+ [USB GPS]     ──────┤   server.py: ffmpeg → H.264 → MediaMTX ──┐        ├─ lean, G-meter, events
+ [IMU / HAT]   ──────┤              telemetry + events (WebSocket)┴─ 4G / Wi-Fi / Tailscale ─→ instructor's browser
+ [helmet sensor] BT ─┘                                                   └─ ride tasks, recording, review
 ```
 
-| Folder | What |
-|---|---|
-| `esp32/telemetry_hat/` | ESP32 firmware: IMU at 200 Hz, lean/pitch fusion, peak tracking, GPS parsing, sends 50 Hz JSON to the Pi |
-| `pi/server.py` | Pi server: camera pass-through, UART reader, event detector, WebSocket |
-| `pi/static/` | Web GUI (open in any browser on the same network) |
-| `windows-nuc/` | Same dashboard for a **Windows PC / Intel NUC** with the cameras and a USB GPS plugged into it. Setup guide: [windows-nuc/README-WINDOWS.md](windows-nuc/README-WINDOWS.md) |
-| `raspberry-pi-sd/` | The new dashboard (WebRTC, Settings panel, rider view) for a **Raspberry Pi 4**: copy `bike-dashboard/` onto the SD card's bootfs drive and run its `install.sh`. Guide: [raspberry-pi-sd/bike-dashboard/README-PI.md](raspberry-pi-sd/bike-dashboard/README-PI.md). `server.py` is the same file as in `windows-nuc/` |
+## What's where
 
-## Why it's built this way (latency vs. quality)
+| Folder | What | Guide |
+|---|---|---|
+| `windows-nuc/` | **The current version** for the Intel NUC (Windows 11) | [README-WINDOWS.md](windows-nuc/README-WINDOWS.md) |
+| `raspberry-pi-sd/` | **The current version** for a Raspberry Pi 4: copy `bike-dashboard/` to the SD card, or clone this repo on the Pi | [READ-ME-FIRST.txt](raspberry-pi-sd/READ-ME-FIRST.txt), [README-PI.md](raspberry-pi-sd/bike-dashboard/README-PI.md) |
+| `docs/` | The ride tasks, local recording and review | [README-RIDE-TASKS.md](docs/README-RIDE-TASKS.md) |
+| `hardware/telemetry-hat/` | The custom HAT: schematic (PDF/PNG), BOM, and the script that draws them | [README.md](hardware/telemetry-hat/README.md) |
+| `tools/sync_shared.py` | Keeps the files shared by the NUC and Pi versions identical (see below) | |
+| `archive/` | Earlier versions, kept for reference | [README.md](archive/README.md) |
+| `Start Bike Cameras.cmd` | Desktop shortcut for the NUC | |
 
-The IMX291 USB modules output **MJPEG** in hardware. The server forwards those JPEG frames
-to the browser **untouched**: no decode and no re-encode. That gives:
-
-* **Latency ≈ 80–150 ms** glass-to-glass on a LAN (one camera frame + network + browser paint)
-* **Full sensor quality** at 1080p30, with **~2–5 % CPU** on the Pi
-* Slow viewers **skip** frames instead of queueing them, so latency never builds up
-
-The cost is **bandwidth**: about 25–50 Mbit/s per camera at 1080p. Two cameras is fine over
-Ethernet or 5 GHz Wi-Fi at close range. If you see stutter over Wi-Fi, set `VIDEO_SIZE=1280x720`,
-which roughly halves it. To stream over **cellular or the internet**, switch to H.264 over WebRTC
-(see "Next steps").
-
-## 1. Raspberry Pi setup
+`windows-nuc/` and `raspberry-pi-sd/bike-dashboard/` run the **same** `server.py`, `mediamtx.yml`,
+`requirements.txt` and `static/` (the GUI). After changing one copy, run:
 
 ```bash
-sudo apt update
-sudo apt install -y ffmpeg python3-aiohttp python3-serial v4l-utils
+python tools/sync_shared.py nuc-to-pi    # or pi-to-nuc; with no argument it only lists differences
 ```
 
-Copy the `pi/` folder to the Pi (for example `/home/pi/bike-dashboard/pi`).
+## Versions
 
-### UART to the ESP32
-Wiring: Pi **GPIO14 (TXD, pin 8)** → ESP32 RX (GPIO26), Pi **GPIO15 (RXD, pin 10)** ← ESP32 TX (GPIO27), common GND.
+Each version has a git tag. `git checkout v1-mjpeg` shows the repository as it was then;
+`git switch main` brings you back.
+
+| Tag | Date | What |
+|---|---|---|
+| `v1-mjpeg` | 2026-11-17 | Pi 4 + ESP32 telemetry board. The cameras' MJPEG goes untouched to the browser: lowest delay, but local network only. Now in `archive/v1-mjpeg/` |
+| `v2-mediamtx` | 2026-11-22 | "bike-unit": H.264 through MediaMTX and WebRTC, so it can be watched over 4G and Tailscale. GPS and IMU are in the code but switched off. Now in `archive/v2-bike-unit/` |
+| `hat-v1` | 2026-11-29 | HAT schematic with a u-blox NEO-M9N GPS and the ICM-20948 IMU |
+| `hat-v2` | 2026-11-29 | HAT with the IMU only (1.8 V with a level shifter) and a stacking header. GPS and 4G come from a Waveshare SIM7600E-H HAT on top |
+| `v7-nuc-pi` | 2026-12-02 | NUC and Pi versions with one shared `server.py`, adding: WebRTC (WHEP), Settings panel, automatic quality, picture controls, the USB GPS, the WitMotion IMU and the helmet sensor |
+| `v8-ride-tasks` | 2026-12-03 | Ride-task checklist (Hebrew), recording on the instructor's computer, review player with jump-to-mark |
+
+The versions between v2 and v7 were made before the project was in git. Only their result, v7, was saved.
+This history was imported on 2026-12-03 from the saved copies, and each commit carries the date its
+version was made.
+
+## Working on it from different computers
+
+**Once per computer**
+
+1. Install git:
+
+   | Computer | How |
+   |---|---|
+   | Mac | `xcode-select --install`, or [GitHub Desktop](https://desktop.github.com) |
+   | Windows | [Git for Windows](https://git-scm.com/download/win) or GitHub Desktop |
+   | Raspberry Pi | `sudo apt install git gh` |
+
+2. Clone the repository into an ordinary folder. **Not inside Google Drive, iCloud or Dropbox**: sync tools
+   break the hidden `.git` folder.
+
+   ```bash
+   git clone https://github.com/<your-user>/bike-dashboard.git
+   ```
+
+   The repository is private, so git asks you to sign in:
+   - GitHub Desktop does this for you.
+   - In a terminal, run `gh auth login` once.
+3. `settings.json` is **not** in git, because cameras, ports and choices differ on every machine. Create it
+   with `python server.py --setup`, or copy `settings.example.json` to `settings.json`.
+
+**Every time**
 
 ```bash
-sudo raspi-config        # Interface Options → Serial Port:
-                         #   login shell over serial? → NO
-                         #   serial hardware enabled? → YES
+git pull                        # before you start: get what you changed on the other computers
+# ... work ...
+python tools/sync_shared.py     # NUC and Pi copies still the same?
+git add -A
+git commit -m "What I changed"
+git push                        # when you finish
 ```
-Add to `/boot/firmware/config.txt` so the fast PL011 UART is used instead of the mini-UART
-(the mini-UART is unreliable at 460800 baud):
-```
-enable_uart=1
-dtoverlay=disable-bt
-```
-Reboot. `/dev/serial0` is now the ESP32 link.
 
-### Cameras: give each one a fixed name
-Both cameras are identical, so `/dev/video0` and `/dev/video2` can **swap** after a reboot.
-Use the USB-port path instead:
+### Running it
+
+**Any computer, no hardware.** Fake cameras and a fake ride; needs Python 3, `pip install -r requirements.txt`
+and ffmpeg:
+
 ```bash
-ls -l /dev/v4l/by-path/
-# e.g. platform-fd500000.pcie-pci-0000:01:00.0-usb-0:1.1:1.0-video-index0  -> ../../video0
+cd windows-nuc
+python3 server.py --sim --port 8081   # Windows: py -3 server.py --sim --port 8081
+# then open http://localhost:8081
 ```
-Plug the **front** camera into one port and note its `...video-index0` name. Do the same for the
-rear camera. Put both paths in `bike-dashboard.service` (or export `CAM_FRONT` / `CAM_REAR`).
-**Use the two blue USB 3 ports.**
 
-Check what the camera supports, and lock the frame rate in the dark:
+**Windows NUC**
+
+1. Clone the repo, for example to `Desktop\bike-dashboard`.
+2. Put `mediamtx.exe` in `windows-nuc\mediamtx\`. It is not in git, because it's a 57 MB program: download
+   `mediamtx_v1.21.3_windows_amd64.zip` from the
+   [MediaMTX v1.21.3 release](https://github.com/bluenviron/mediamtx/releases/tag/v1.21.3), the same
+   version the Pi installer uses.
+3. Follow [README-WINDOWS.md](windows-nuc/README-WINDOWS.md).
+
+`Start Bike Cameras.cmd` starts `Desktop\bike-dashboard 2\windows-nuc`. If your clone is somewhere else,
+edit the path in it.
+
+**Raspberry Pi**
+
 ```bash
-v4l2-ctl -d /dev/video0 --list-formats-ext   # confirm MJPG 1920x1080 30fps exists
-v4l2-ctl -d /dev/video0 -l                   # list controls
-# If fps drops at night, auto-exposure is lengthening the exposure. Disable that:
-v4l2-ctl -d /dev/video0 -c exposure_dynamic_framerate=0   # (older kernels: exposure_auto_priority=0)
+git clone https://github.com/<your-user>/bike-dashboard.git ~/bike-dashboard
+sudo bash ~/bike-dashboard/raspberry-pi-sd/bike-dashboard/install.sh            # first time
+cd ~/bike-dashboard && git pull && sudo bash raspberry-pi-sd/bike-dashboard/install.sh --yes   # to update
 ```
 
-### Run
-```bash
-cd ~/bike-dashboard/pi
-python3 server.py                 # real hardware
-python3 server.py --sim           # fake cameras + fake ride — works on a laptop too
-```
-Open `http://raspberrypi.local:8080` (or the Pi's IP address) on a phone or laptop.
-Start at boot: see the comments in `bike-dashboard.service`.
+`install.sh` copies the app to `/opt/bike-dashboard` and keeps the Pi's own `settings.json`.
 
-## 2. ESP32 firmware
+## Safety
 
-1. Arduino IDE → Boards Manager → **esp32**. Library Manager → **TinyGPSPlus**.
-2. Edit the `PINS` section at the top of `telemetry_hat.ino` to match your PCB.
-3. If the IMU chip is rotated on the PCB, or the Pi is mounted sideways on the bike, fix `toBikeFrame()`.
-   Check: at rest `az ≈ +1`, pushing the bike forward gives `ax > 0`, and leaning right gives `roll > 0`.
-4. Flash it. **Keep the bike still for 2 s after power-up** while the gyro is calibrated.
-
-Packet format (one line every 20 ms; `gps` is included when there is a new fix or every 1 s):
-```json
-{"t":123456,"imu_ok":1,"roll":12.3,"pitch":-1.0,"yaw_rate":8.2,
- "ax":-0.05,"ay":0.01,"az":1.02,"ax_min":-0.09,"ax_max":0.0,"az_min":0.95,"az_max":1.10,
- "gps":{"fix":1,"lat":32.08,"lon":34.78,"speed":24.5,"course":270.0,"alt":35,"sats":10,"hdop":0.9}}
-```
-If your IMU or GPS chips are different, only `imuInit()` / `imuRead()` (and `ubloxSetup()`) need
-changing. The packet format stays the same, so the Pi side is unaffected.
-
-### Lean angle note
-In a turn, the accelerometer can't measure lean: gravity and centripetal force add up along the
-bike's own vertical axis, so it reads ~0°. While moving, the firmware therefore corrects the gyro
-with the **kinematic lean** `atan(speed × yaw_rate / g)`. When stopped, it uses gravity.
-
-## 3. Events
-
-| Event | Rule (thresholds at top of `server.py`) |
-|---|---|
-| Bump / Jolt | vertical spike > 0.45 g / > 1.0 g above what the current lean explains |
-| Hard brake | deceleration > 0.45 g for > 0.2 s while moving |
-| **Emergency stop** | hard brake that reaches standstill within 4 s → red flash + sound |
-| Stop | below 3 km/h for 2 s after riding |
-| **Possible fall** | lean > 60° for > 1 s |
-
-The ESP32 sends the **min/max** acceleration from all 4 samples in each packet, so a 5 ms
-pothole spike is not lost. Every event is also written to `pi/logs/events-YYYYMMDD.jsonl`
-with time, speed and GPS position.
-
-## 4. Troubleshooting
-
-* **Video works but `NO SIGNAL`** → `curl localhost:8080/api/status` shows the ffmpeg error per camera.
-* **"Device or resource busy" / "No space left on device"** with two cameras → USB bandwidth
-  reservation. Try `VIDEO_FPS=25`, `VIDEO_SIZE=1280x720`, or plug one camera into a USB 2 port.
-* **Broken/grey image in browser** → rare cameras send MJPEG without Huffman tables. Tell me the
-  camera's `ffprobe` output and I'll add a transcode fallback.
-* **No telemetry** → `cat /dev/serial0` should print JSON lines; check TX↔RX crossing and baud.
-* **Map blank on the bike** → map tiles come from the internet. Use phone hotspot internet, or
-  pre-download tiles for offline use (next step below).
-
-## Next steps (ideas)
-
-* **Remote viewing over cellular**: run [MediaMTX](https://github.com/bluenviron/mediamtx) with the Pi's
-  hardware H.264 encoder (720p30 per camera) and WebRTC. Latency is ~200 ms at about 1/10 of the bandwidth.
-* **Offline map tiles** served from the Pi (MBTiles + a small tile route).
-* **Ride recording**: save telemetry at 50 Hz plus the video segments around each event (dash-cam style).
+- **Keep this repository private.**
+- The dashboard has **no login**. Keep it reachable only on the local network and Tailscale. Never
+  port-forward it, and never use `tailscale funnel` (`tailscale serve` is fine: it stays inside your
+  tailnet).
+- Never commit `settings.json`, `logs/`, the camera snapshots in `setup/`, MediaMTX programs or ride
+  recordings. `.gitignore` already leaves them out.
