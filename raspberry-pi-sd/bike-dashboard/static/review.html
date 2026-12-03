@@ -1,0 +1,882 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>צפייה בנסיעה</title>
+  <!-- One self-contained file: it also works opened straight from the rides folder (file://), with the bike off.
+       The map needs internet (OpenStreetMap); everything else works offline. -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <style>
+    :root { --bg: #0d1117; --panel: #161b22; --line: #30363d; --text: #e6edf3; --dim: #8b949e;
+            --ok: #3fb950; --warn: #d29922; --bad: #f85149; --accent: #4cc9f0; --blue: #1f6feb; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+                 font: 14px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+    body { display: flex; flex-direction: column; }
+    header { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+             padding: 6px 12px; border-bottom: 1px solid var(--line); }
+    h1 { font-size: 16px; margin: 0; }
+    h1 span { color: var(--dim); font-weight: 400; margin-right: 6px; }
+    .hbtns { display: flex; gap: 6px; flex-wrap: wrap; }
+    button, select { background: #21262d; color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+                     padding: 3px 9px; cursor: pointer; font: inherit; font-size: 12.5px; }
+    button:hover:not(:disabled) { border-color: var(--dim); }
+    button:disabled { opacity: .45; cursor: default; }
+    button.on { background: var(--accent); color: #0d1117; border-color: var(--accent); }
+    button.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+    .empty { flex: 1; display: grid; place-items: center; padding: 30px; }
+    .empty[hidden] { display: none; }
+    .empty > div { max-width: 640px; background: var(--panel); border: 1px dashed var(--line); border-radius: 10px;
+                   padding: 22px 26px; line-height: 1.6; }
+    .empty h2 { margin: 0 0 8px; font-size: 18px; }
+    .empty .err { color: var(--bad); }
+    body.drag .empty > div, body.drag main { outline: 2px dashed var(--accent); outline-offset: -6px; }
+
+    main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(300px, 390px) minmax(0, 1fr); }
+    main[hidden] { display: none; }
+    .side { border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+    .summary { padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--dim); }
+    .summary b { color: var(--text); font-weight: 600; }
+    .summary .warn { color: var(--warn); }
+    .filters { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; padding: 6px 12px;
+               border-bottom: 1px solid var(--line); font-size: 12.5px; }
+    .filters label { display: inline-flex; gap: 4px; align-items: center; cursor: pointer; }
+    .marks { list-style: none; margin: 0; padding: 4px 6px 20px; overflow-y: auto; flex: 1; }
+    .mk { padding: 6px 8px; border-radius: 6px; cursor: pointer; border: 1px solid transparent; margin: 2px 0; }
+    .mk:hover { background: #1c2129; }
+    .mk.now { border-color: var(--accent); background: #10202a; }
+    .mk-top { display: flex; gap: 6px; align-items: baseline; }
+    .mk-ico { flex: none; width: 1.4em; text-align: center; }
+    .mk-label { flex: 1; font-weight: 600; }
+    .mk.event .mk-label { font-weight: 400; }
+    .mk.lv-alarm .mk-label { color: #ffb3ad; }
+    .mk-time { color: var(--dim); font-variant-numeric: tabular-nums; direction: ltr; font-size: 12px; }
+    .mk-sub { color: var(--dim); font-size: 12px; margin: 2px 0 0; padding-right: 1.9em; }
+    .chk { display: inline-block; margin-top: 3px; font-size: 12px; padding: 1px 6px; border-radius: 8px;
+           border: 1px solid var(--line); }
+    .chk.ok { color: var(--ok); border-color: var(--ok); }
+    .chk.bad { color: var(--bad); border-color: var(--bad); }
+    .chk.warn { color: var(--warn); border-color: var(--warn); }
+    .chk.na, .chk.info { color: var(--dim); }
+    .mk-edit { display: flex; gap: 4px; margin-top: 4px; padding-right: 1.9em; }
+    .mk-edit button { padding: 0 6px; }
+    .mk-edit button.on1 { border-color: var(--ok); background: #12301a; }
+    .mk-edit button.on-1 { border-color: var(--warn); background: #33280c; }
+    .mk-edit input { flex: 1; min-width: 0; background: #0d1117; color: var(--text); border: 1px solid var(--line);
+                     border-radius: 6px; padding: 2px 6px; font: inherit; font-size: 12.5px; }
+
+    .stage { display: grid; grid-template-rows: minmax(0, 1fr) auto auto minmax(140px, 26%); min-height: 0; min-width: 0; }
+    .videos { position: relative; display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(0, 1fr); gap: 6px;
+              padding: 6px; min-height: 0; background: #000; }
+    .vbox { margin: 0; position: relative; min-height: 0; display: flex; align-items: center; justify-content: center;
+            background: #05070a; border-radius: 4px; overflow: hidden; }
+    .vbox.main { order: 0; }
+    .vbox:not(.main) { order: 1; align-self: start; aspect-ratio: 16 / 9; max-height: 100%; }
+    .vbox video { width: 100%; height: 100%; object-fit: contain; display: block; }
+    .vbox figcaption { position: absolute; top: 4px; left: 6px; font-size: 11px; background: rgba(0,0,0,.55);
+                       padding: 1px 6px; border-radius: 4px; color: var(--dim); }
+    .vbox .nov { position: absolute; inset: 0; display: none; place-items: center; color: var(--dim); font-size: 13px; }
+    .vbox.novideo video { visibility: hidden; }
+    .vbox.novideo .nov { display: grid; }
+    .rot180 { transform: rotate(180deg); }
+    .mirror { transform: scaleX(-1); }
+    .rot180.mirror { transform: rotate(180deg) scaleX(-1); }
+    .hud { position: absolute; bottom: 10px; left: 12px; display: flex; gap: 10px; font-variant-numeric: tabular-nums;
+           pointer-events: none; }
+    .hud span { background: rgba(0,0,0,.6); padding: 2px 8px; border-radius: 5px; font-size: 13px; }
+    .hud b { font-size: 16px; }
+
+    .controls { display: flex; gap: 6px; align-items: center; padding: 6px 10px; flex-wrap: wrap;
+                border-top: 1px solid var(--line); }
+    .controls .big { font-size: 15px; min-width: 42px; }
+    .clock { font-variant-numeric: tabular-nums; margin: 0 8px; }
+    .clock b { font-size: 15px; }
+    .clock span { color: var(--dim); }
+    .grow { flex: 1; }
+    .timeline { position: relative; height: 38px; margin: 0 10px 8px; background: #0b0f14; border: 1px solid var(--line);
+                border-radius: 6px; cursor: pointer; touch-action: none; }
+    .tl-seg { position: absolute; height: 5px; border-radius: 2px; background: #2d4f63; }
+    .tl-seg.front { top: 4px; } .tl-seg.rear { top: 11px; background: #3b3f63; }
+    .tl-mark { position: absolute; top: 18px; width: 3px; height: 16px; margin-left: -1px; border-radius: 1px;
+               background: var(--ok); }
+    .tl-mark.note { background: var(--accent); }
+    .tl-mark.event { background: var(--warn); top: 24px; height: 10px; }
+    .tl-mark.event.alarm { background: var(--bad); }
+    .tl-cur { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: #fff; pointer-events: none; }
+    .tl-hover { position: absolute; top: -22px; transform: translateX(-50%); font-size: 11px; background: #000;
+                padding: 1px 5px; border-radius: 4px; pointer-events: none; display: none; white-space: nowrap; }
+    .map { border-top: 1px solid var(--line); min-height: 0; }
+    .map.off { display: grid; place-items: center; color: var(--dim); font-size: 12.5px; }
+
+    .modal { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: grid; place-items: center; z-index: 5000; }
+    .modal[hidden] { display: none; }
+    .modal-box { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px;
+                 width: min(560px, 94vw); max-height: 80vh; overflow: auto; }
+    .modal-box h2 { margin: 0 0 10px; font-size: 16px; }
+    .modal-box ul { list-style: none; margin: 0 0 12px; padding: 0; }
+    .modal-box li button { width: 100%; text-align: right; margin: 3px 0; padding: 7px 10px; }
+    .modal-box li small { color: var(--dim); margin-right: 8px; }
+    .toast { position: fixed; bottom: 14px; right: 50%; transform: translateX(50%); background: #000; border: 1px solid var(--line);
+             padding: 6px 14px; border-radius: 8px; z-index: 6000; display: none; }
+    .toast.err { border-color: var(--bad); color: #ffb3ad; }
+
+    .print { display: none; }
+    @media (max-width: 900px) {
+      html, body { height: auto; }
+      main { grid-template-columns: 1fr; }
+      .side { border-left: 0; border-top: 1px solid var(--line); order: 2; max-height: 70vh; }
+      .stage { grid-template-rows: auto auto auto 240px; }
+      .videos { grid-template-columns: 1fr; }
+      .vbox { aspect-ratio: 16 / 9; }
+    }
+    @media print {
+      header .hbtns, main, .empty, .toast, .modal { display: none !important; }
+      html, body { background: #fff; color: #000; height: auto; display: block; }
+      header { border: 0; padding: 0 0 6px; }
+      .print { display: block; font-size: 12px; }
+      .print h2 { font-size: 15px; margin: 14px 0 4px; border-bottom: 1px solid #999; }
+      .print table { width: 100%; border-collapse: collapse; }
+      .print th, .print td { border: 1px solid #bbb; padding: 3px 6px; text-align: right; vertical-align: top; }
+      .print th { background: #eee; }
+      .print .dim { color: #555; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>צפייה בנסיעה <span id="ride-name"></span></h1>
+    <div class="hbtns">
+      <button id="b-saved" hidden title="התיקייה שנבחרה בלוח הבקרה">📁 הנסיעות השמורות</button>
+      <button id="b-open" title="תיקייה של נסיעה אחת (ride-…) או התיקייה של כל הנסיעות">📂 פתיחת תיקייה</button>
+      <button id="b-files" title="session.json וקבצי הווידאו, למשל מתיקיית ההורדות">📄 בחירת קבצים</button>
+      <button id="b-save" disabled title="שמירת הדירוגים וההערות בקובץ session.json">💾 שמירת הערות</button>
+      <button id="b-print" disabled>🖨 סיכום להדפסה</button>
+    </div>
+    <input id="in-dir" type="file" webkitdirectory multiple hidden>
+    <input id="in-files" type="file" multiple accept=".json,.mp4,.webm,video/mp4,video/webm,application/json" hidden>
+  </header>
+
+  <div id="empty" class="empty">
+    <div>
+      <h2>פתיחת נסיעה מוקלטת</h2>
+      <p>בחרו את <b>תיקיית הנסיעה</b> (<code>ride-2026-…</code>) – או את תיקיית כל הנסיעות ואז את הנסיעה מהרשימה.
+         אם ההקלטה ירדה לתיקיית ההורדות, לחצו <b>בחירת קבצים</b> וסמנו את <code>…_session.json</code> יחד עם קבצי הווידאו של אותה נסיעה.
+         אפשר גם לגרור את התיקייה או את הקבצים לכאן.</p>
+      <p>לחיצה על סימון ברשימה קופצת לרגע הזה בווידאו, כמה שניות לפניו. מקשים: רווח – ניגון/עצירה,
+         חצים ימינה/שמאלה – 5 שניות, חצים למעלה/למטה – הסימון הקודם/הבא.</p>
+      <p id="empty-msg" class="err"></p>
+    </div>
+  </div>
+
+  <main id="app" hidden>
+    <aside class="side">
+      <div id="summary" class="summary"></div>
+      <div class="filters">
+        <label><input type="checkbox" id="f-task" checked> משימות</label>
+        <label><input type="checkbox" id="f-note" checked> הערות</label>
+        <label><input type="checkbox" id="f-event" checked> אירועים</label>
+        <label title="עצירות רגילות, מבטים מעבר לכתף ומהמורות"><input type="checkbox" id="f-minor"> גם קטנים</label>
+        <span class="grow"></span>
+        <label>להתחיל <select id="f-pre"></select> לפני</label>
+      </div>
+      <ol id="marks" class="marks"></ol>
+    </aside>
+    <section class="stage" dir="ltr">
+      <div class="videos" id="videos">
+        <figure class="vbox main" id="box-front"><video id="v-front" muted playsinline preload="auto"></video>
+          <figcaption>קדמית</figcaption><div class="nov" dir="rtl">אין וידאו של המצלמה הקדמית ברגע הזה</div></figure>
+        <figure class="vbox" id="box-rear"><video id="v-rear" muted playsinline preload="auto"></video>
+          <figcaption>אחורית</figcaption><div class="nov" dir="rtl">אין וידאו של המצלמה האחורית ברגע הזה</div></figure>
+        <div class="hud" id="hud"></div>
+      </div>
+      <div class="controls">
+        <button id="c-prev" title="הסימון הקודם (חץ למעלה)">⏮</button>
+        <button id="c-back" title="10 שניות אחורה">−10</button>
+        <button id="c-play" class="big" title="ניגון / עצירה (רווח)">▶</button>
+        <button id="c-fwd" title="10 שניות קדימה">+10</button>
+        <button id="c-next" title="הסימון הבא (חץ למטה)">⏭</button>
+        <span class="clock" id="clock"></span>
+        <span class="grow"></span>
+        <select id="c-rate" title="מהירות ניגון"></select>
+        <button id="c-swap" title="החלפת המצלמה הגדולה">⇄</button>
+      </div>
+      <div class="timeline" id="timeline"><div class="tl-hover" id="tl-hover"></div><div class="tl-cur" id="tl-cur"></div></div>
+      <div id="map" class="map"></div>
+    </section>
+  </main>
+
+  <div id="chooser" class="modal" hidden>
+    <div class="modal-box"><h2>בחרו נסיעה</h2><ul id="chooser-list"></ul><button id="chooser-close">ביטול</button></div>
+  </div>
+  <div id="toast" class="toast"></div>
+  <section id="print" class="print"></section>
+
+  <script async src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" onload="window.leafletReady && leafletReady()"></script>
+  <script>
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const CAMS = ["front", "rear"];
+  const ICON = { bump: "〰️", jolt: "💥", hard_brake: "🛑", emergency_stop: "🚨", stop: "⏸️", fall: "⚠️",
+                 head_check: "👀", eyes_off: "🙈" };
+  const MINOR = new Set(["stop", "head_check", "bump"]);
+  const pad = (n, w = 2) => String(n).padStart(w, "0");
+  const clock = (t) => { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
+  const dur = (ms) => { const s = Math.max(0, Math.round(ms / 1000));
+    return `${s >= 3600 ? `${Math.floor(s / 3600)}:` : ""}${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`; };
+  const fmt = (v, d = 0) => (v == null || Number.isNaN(Number(v)) ? "--" : Number(v).toFixed(d));
+  const h = (tag, attrs = {}, ...kids) => {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (k === "class") e.className = v; else if (k === "text") e.textContent = v;
+      else if (k.startsWith("on")) e[k] = v; else if (v !== false && v != null) e.setAttribute(k, v === true ? "" : v);
+    }
+    for (const k of kids) if (k != null) e.append(k);
+    return e;
+  };
+  const prefs = Object.assign({ preroll: 10, rate: 1, show: { task: true, note: true, event: true, minor: false } },
+    (() => { try { return JSON.parse(localStorage.getItem("bike-review-prefs")) || {}; } catch { return {}; } })());
+  const savePrefs = () => { try { localStorage.setItem("bike-review-prefs", JSON.stringify(prefs)); } catch { /* */ } };
+
+  let toastT = null;
+  function toast(text, err = false) {
+    const t = $("toast"); t.textContent = text; t.className = `toast${err ? " err" : ""}`; t.style.display = "block";
+    clearTimeout(toastT); toastT = setTimeout(() => { t.style.display = "none"; }, err ? 7000 : 3500);
+  }
+
+  // ============================== OPENING A RIDE ==============================
+  // A ride is a session.json (written by the dashboard) plus the video parts it lists. The files can come
+  // from a folder picker, a file picker, drag and drop, or the folder the dashboard saved to (same site only).
+  const pathOf = (f) => f._path || f.webkitRelativePath || f.name;
+  const dirOf = (f) => { const p = pathOf(f), i = p.lastIndexOf("/"); return i >= 0 ? p.slice(0, i) : ""; };
+
+  async function filesFromHandle(dir, path = "", depth = 0) {
+    const out = [];
+    for await (const [name, hd] of dir.entries()) {
+      if (hd.kind === "file") {
+        if (!/\.(json|mp4|webm|crswap)$/i.test(name)) continue;
+        const f = await hd.getFile(); f._path = path + name; f._dir = dir; out.push(f);
+      } else if (depth < 2) out.push(...await filesFromHandle(hd, `${path}${name}/`, depth + 1));
+    }
+    return out;
+  }
+  async function filesFromDrop(dt) {
+    const entries = [...dt.items].map((i) => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+    if (!entries.length) return [...dt.files];
+    const out = [];
+    const walk = async (entry, path) => {
+      if (entry.isFile) {
+        const f = await new Promise((res, rej) => entry.file(res, rej)); f._path = path + entry.name; out.push(f);
+      } else if (entry.isDirectory) {
+        const rd = entry.createReader();
+        for (;;) {
+          const batch = await new Promise((res, rej) => rd.readEntries(res, rej));
+          if (!batch.length) break;
+          for (const e of batch) await walk(e, `${path}${entry.name}/`);
+        }
+      }
+    };
+    for (const e of entries) await walk(e, "");
+    return out;
+  }
+
+  async function openFiles(files) {
+    const sess = files.filter((f) => /session\.json$/i.test(f.name));
+    if (!sess.length) {
+      const swap = files.find((f) => /\.crswap$/i.test(f.name));
+      return showEmpty(swap ? `לא נמצא session.json. נמצא ${swap.name}: זה קובץ וידאו שהדפדפן לא סיים לשמור – ` +
+        "שנו את שמו בלי ‎.crswap‎ ופתחו אותו בנגן רגיל." : "לא נמצא קובץ session.json בקבצים שנבחרו.");
+    }
+    const parsed = [];
+    for (const f of sess) {
+      try { const s = JSON.parse(await f.text()); if (s && Array.isArray(s.marks)) parsed.push({ f, s }); }
+      catch { /* not ours */ }
+    }
+    if (!parsed.length) return showEmpty("קובץ ה-session.json לא תקין.");
+    parsed.sort((a, b) => (b.s.started || 0) - (a.s.started || 0));
+    const pick = parsed.length === 1 ? parsed[0] : await choose(parsed);
+    if (!pick) return;
+    const d = dirOf(pick.f);
+    await loadRide(pick.s, files.filter((f) => dirOf(f) === d), pick.f);
+  }
+
+  function choose(list) {
+    return new Promise((resolve) => {
+      const ul = $("chooser-list"); ul.innerHTML = "";
+      for (const it of list) {
+        const s = it.s, n = s.marks.filter((m) => m.kind === "task").length;
+        const len = (s.ended || s.started) - s.started;
+        ul.append(h("li", {}, h("button", { onclick: () => { $("chooser").hidden = true; resolve(it); } },
+          s.id || it.f.name, h("small", { text: `${new Date(s.started).toLocaleString("he-IL")} · ${dur(len)} · ${n} משימות` +
+                                          (s.rider ? ` · ${s.rider}` : "") }))));
+      }
+      $("chooser-close").onclick = () => { $("chooser").hidden = true; resolve(null); };
+      $("chooser").hidden = false;
+    });
+  }
+
+  function showEmpty(msg) {
+    $("empty-msg").textContent = msg || "";
+    if (!R) { $("empty").hidden = false; $("app").hidden = true; } else if (msg) toast(msg, true);
+  }
+
+  function once(el, evs, ms) {
+    return new Promise((resolve) => {
+      const done = () => { clearTimeout(t); evs.forEach((e) => el.removeEventListener(e, done)); resolve(); };
+      const t = setTimeout(done, ms);
+      evs.forEach((e) => el.addEventListener(e, done));
+    });
+  }
+  // Recordings made by a browser say nothing about their length until the player has looked at the end:
+  // jump far past the end once, then come back.
+  function fixDuration(v) {
+    return new Promise((resolve) => {
+      if (Number.isFinite(v.duration)) return resolve();
+      const done = () => { v.removeEventListener("durationchange", chk); v.removeEventListener("timeupdate", chk);
+                           clearTimeout(t); resolve(); };
+      const chk = () => { if (Number.isFinite(v.duration)) { v.currentTime = 0; done(); } };
+      v.addEventListener("durationchange", chk); v.addEventListener("timeupdate", chk);
+      const t = setTimeout(done, 8000);
+      v.currentTime = 1e101;
+    });
+  }
+  async function probeDuration(seg) {
+    const v = document.createElement("video");
+    v.muted = true; v.preload = "metadata"; v.src = URL.createObjectURL(seg.file);
+    await once(v, ["loadedmetadata", "error"], 8000);
+    await fixDuration(v);
+    const d = Number.isFinite(v.duration) ? v.duration : null;
+    URL.revokeObjectURL(v.src); v.removeAttribute("src"); v.load();
+    return d;
+  }
+
+  // ============================== THE RIDE ==============================
+  let R = null, dirty = false;
+  const P = { t: 0, playing: false, last: 0, token: 0, main: "front", drag: false };
+  const V = {};
+  for (const cam of CAMS) V[cam] = { el: $(`v-${cam}`), box: $(`box-${cam}`), seg: null, loading: null, switching: false };
+
+  async function loadRide(s, pool, sf) {
+    setPlaying(false);
+    if (R) for (const cam of CAMS) for (const g of R.segs[cam]) if (g.url) URL.revokeObjectURL(g.url);
+    for (const cam of CAMS) { V[cam].seg = null; V[cam].el.removeAttribute("src"); V[cam].el.load(); }
+    s.track = Array.isArray(s.track) ? s.track : [];
+    s.segments = Array.isArray(s.segments) ? s.segments : [];
+    const byName = new Map(pool.map((f) => [f.name, f]));
+    const segs = { front: [], rear: [] }, missing = [];
+    for (const m of s.segments) {
+      if (m.empty || !segs[m.cam]) continue;
+      let f = byName.get(m.file);
+      if (!f) {                                   // a copy the browser renamed, e.g. "front_002 (1).mp4"
+        const stem = m.file.replace(/\.(mp4|webm)$/i, "");
+        f = pool.find((x) => x.name.startsWith(stem) && /\.(mp4|webm)$/i.test(x.name));
+      }
+      if (!f) { missing.push(m.file); continue; }
+      segs[m.cam].push({ cam: m.cam, n: m.n, name: m.file, file: f, start: m.start, end: m.end, url: null });
+    }
+    for (const cam of CAMS) {
+      segs[cam].sort((a, b) => a.start - b.start);
+      for (const [i, g] of segs[cam].entries()) {
+        if (g.end) continue;                      // the browser closed while recording: read the length
+        const d = await probeDuration(g), next = segs[cam][i + 1];
+        g.end = d ? g.start + d * 1000 : next ? next.start : g.start + 60000;
+      }
+    }
+    const starts = [s.started, ...CAMS.flatMap((c) => segs[c].map((g) => g.start))].filter(Boolean);
+    const ends = [s.ended || 0, ...CAMS.flatMap((c) => segs[c].map((g) => g.end)), ...s.marks.map((m) => m.t),
+                  s.track.length ? s.track[s.track.length - 1][0] : 0];
+    R = { s, segs, missing, sessionFile: sf, saveDir: sf._dir || null, t0: Math.min(...starts), t1: Math.max(...ends) };
+    if (R.t1 <= R.t0) R.t1 = R.t0 + 1000;
+    dirty = false;
+    for (const cam of CAMS) {
+      const look = (s.cams && s.cams[cam]) || {};
+      V[cam].el.classList.toggle("rot180", !!look.rot180);
+      V[cam].el.classList.toggle("mirror", !!look.mirror);
+    }
+    $("empty").hidden = true; $("app").hidden = false;
+    $("ride-name").textContent = `${s.id || ""}${s.rider ? ` · ${s.rider}` : ""}`;
+    $("b-print").disabled = false; $("b-save").disabled = true;
+    document.title = `צפייה · ${s.id || "נסיעה"}`;
+    renderSummary(); renderMarks(); renderTimeline(); buildMap();
+    const first = Math.min(...CAMS.flatMap((c) => segs[c].map((g) => g.start)), R.t1);
+    await seek(Number.isFinite(first) ? first : R.t0, false);
+    if (missing.length) toast(`חסרים ${missing.length} קבצי וידאו: ${missing.slice(0, 3).join(", ")}${missing.length > 3 ? "…" : ""}`, true);
+  }
+
+  // ---- telemetry lookups (track rows: [time, lat, lon, speed, roll, long_g, helmet sensor on]) ----
+  function idxAt(t) {
+    const a = R.s.track; let lo = 0, hi = a.length - 1;
+    if (hi < 0) return -1;
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (a[mid][0] <= t) lo = mid; else hi = mid - 1; }
+    return lo;
+  }
+  function sampleAt(t) {
+    const i = idxAt(t); if (i < 0) return null;
+    const s = R.s.track[i]; return Math.abs(s[0] - t) < 3000 ? s : null;
+  }
+  function trackWin(a, b) {
+    const out = [], tr = R.s.track;
+    for (let i = Math.max(0, idxAt(a)); i < tr.length && tr[i][0] <= b; i++) if (tr[i][0] >= a) out.push(tr[i]);
+    return out;
+  }
+  const evWin = (a, b, kinds) => R.s.marks.filter((m) => m.kind === "event" && m.t >= a && m.t <= b && m.ev
+                                                        && (!kinds || kinds.includes(m.ev.kind)));
+  function checkType(m) {
+    if (m.kind !== "task") return null;
+    for (const c of R.s.catalog || []) for (const t of c.tasks) if (t.id === m.task) return t.check;
+    return null;
+  }
+  // What the bike's sensors saw around a ticked task (the instructor ticks it just after the rider did it)
+  function checkFor(m) {
+    const type = checkType(m), T = m.t;
+    if (!type) return null;
+    if (type === "full_stop") {
+      const sp = trackWin(T - 20000, T + 8000).map((s) => s[3]).filter((v) => v != null);
+      const ev = evWin(T - 20000, T + 8000, ["stop", "emergency_stop"]);
+      if (!sp.length && !ev.length) return { cls: "na", text: "אין נתוני מהירות (GPS)" };
+      const min = sp.length ? Math.min(...sp) : 0;
+      return min <= 1 || ev.length ? { cls: "ok", text: `✓ עצירה מלאה (${fmt(min)} קמ״ש)` }
+        : { cls: "bad", text: `✗ לא נעצר עד הסוף: לפחות ${fmt(min)} קמ״ש` };
+    }
+    if (type === "head_check") {
+      const ev = evWin(T - 15000, T + 5000, ["head_check"]);
+      if (ev.length) return { cls: "ok", text: `✓ מבט מעבר לכתף${ev.length > 1 ? ` (${ev.length})` : ""}` };
+      if (!trackWin(T - 15000, T + 5000).some((s) => s[6])) return { cls: "na", text: "חיישן הקסדה לא היה מחובר" };
+      return { cls: "bad", text: "✗ לא זוהה מבט מעבר לכתף" };
+    }
+    if (type === "lean") {
+      const r = trackWin(T - 15000, T + 5000).map((s) => s[4]).filter((v) => v != null);
+      if (!r.length) return { cls: "na", text: "אין נתוני הטיה" };
+      const mx = r.reduce((a, v) => (Math.abs(v) > Math.abs(a) ? v : a), 0);
+      return { cls: Math.abs(mx) > 45 ? "bad" : Math.abs(mx) > 35 ? "warn" : "info",
+               text: `הטיה מרבית ${fmt(Math.abs(mx))}° ${mx > 0 ? "ימינה" : mx < 0 ? "שמאלה" : ""}` };
+    }
+    if (type === "brake") {
+      const g = trackWin(T - 15000, T + 5000).map((s) => s[5]).filter((v) => v != null);
+      const ev = evWin(T - 15000, T + 5000, ["hard_brake", "emergency_stop"]);
+      if (!g.length && !ev.length) return { cls: "na", text: "אין נתוני האטה" };
+      const mn = g.length ? Math.min(...g) : null;
+      return { cls: ev.length ? "warn" : "info",
+               text: `${mn != null ? `האטה חזקה ביותר ${fmt(Math.max(0, -mn), 2)}g` : ""}` +
+                     `${ev.length ? ` · ${ev.map((e) => `${ICON[e.ev.kind] || ""} ${e.label}`).join(", ")}` : ""}` };
+    }
+    if (type === "speed") {
+      const sp = trackWin(T - 30000, T + 5000).map((s) => s[3]).filter((v) => v != null);
+      if (!sp.length) return { cls: "na", text: "אין נתוני מהירות (GPS)" };
+      const avg = sp.reduce((a, v) => a + v, 0) / sp.length;
+      return { cls: "info", text: `מהירות ${fmt(Math.min(...sp))}–${fmt(Math.max(...sp))} קמ״ש, ממוצע ${fmt(avg)}` };
+    }
+    if (type === "smooth") {
+      const ev = evWin(T - 20000, T + 5000, ["jolt", "hard_brake", "emergency_stop", "bump", "fall"]);
+      return ev.length ? { cls: "warn", text: ev.map((e) => `${ICON[e.ev.kind] || "•"} ${e.label}`).join(", ") }
+        : { cls: "ok", text: "✓ בלי טלטלות או בלימות חזקות" };
+    }
+    return null;
+  }
+
+  // ============================== SIDE: summary + marks ==============================
+  function rideStats() {
+    const tr = R.s.track;
+    let km = 0, vmax = null, lmax = null, prev = null;
+    for (const s of tr) {
+      if (s[3] != null) vmax = Math.max(vmax ?? 0, s[3]);
+      if (s[4] != null) lmax = Math.max(lmax ?? 0, Math.abs(s[4]));
+      if (s[1] == null) { prev = null; continue; }
+      if (prev) {
+        const R0 = 6371, dLat = ((s[1] - prev[1]) * Math.PI) / 180, dLon = ((s[2] - prev[2]) * Math.PI) / 180;
+        const a = Math.sin(dLat / 2) ** 2 + Math.cos((prev[1] * Math.PI) / 180) * Math.cos((s[1] * Math.PI) / 180) * Math.sin(dLon / 2) ** 2;
+        const d = 2 * R0 * Math.asin(Math.sqrt(a));
+        if (d < 0.2) km += d;                    // ignore GPS jumps
+      }
+      prev = s;
+    }
+    const all = (R.s.catalog || []).flatMap((c) => c.tasks.map((t) => t.id));
+    const done = new Set(R.s.marks.filter((m) => m.kind === "task").map((m) => m.task));
+    return { km, vmax, lmax, total: all.length, done: all.filter((id) => done.has(id)).length };
+  }
+  function renderSummary() {
+    const s = R.s, st = rideStats(), ev = {};
+    for (const m of s.marks) if (m.kind === "event" && m.ev) ev[m.ev.kind] = (ev[m.ev.kind] || 0) + 1;
+    const box = $("summary"); box.innerHTML = "";
+    const line = (...kids) => box.append(h("div", {}, ...kids));
+    line(h("b", { text: new Date(s.started).toLocaleDateString("he-IL") }), ` · ${clock(R.t0)}–${clock(R.t1)} · `,
+         h("b", { text: dur(R.t1 - R.t0) }));
+    if (s.rider || s.instructor) line(`רוכב/ת: `, h("b", { text: s.rider || "--" }), ` · מלווה: `, h("b", { text: s.instructor || "--" }));
+    line(`משימות: `, h("b", { text: `${st.done}/${st.total}` }), ` · מרחק `, h("b", { text: `${fmt(st.km, 1)} ק״מ` }),
+         ` · מהירות מרבית `, h("b", { text: `${fmt(st.vmax)} קמ״ש` }), ` · הטיה מרבית `, h("b", { text: `${fmt(st.lmax)}°` }));
+    const evs = Object.entries(ev).map(([k, n]) => `${ICON[k] || "•"}${n}`).join("  ");
+    if (evs) line(`אירועים: ${evs}`);
+    const vids = CAMS.map((c) => `${c === "front" ? "קדמית" : "אחורית"} ${R.segs[c].length} קבצים`).join(" · ");
+    line(`וידאו: ${vids}`);
+    if (R.missing.length) box.append(h("div", { class: "warn", text: `⚠ חסרים ${R.missing.length} קבצי וידאו (${R.missing.join(", ")})` }));
+  }
+
+  function visible(m) {
+    if (m.kind === "task") return prefs.show.task;
+    if (m.kind === "note") return prefs.show.note;
+    if (m.kind === "event") return prefs.show.event && (prefs.show.minor || !(m.ev && MINOR.has(m.ev.kind)));
+    return true;
+  }
+  const markEls = new Map();
+  function renderMarks() {
+    const ol = $("marks"); ol.innerHTML = ""; markEls.clear();
+    const list = R.s.marks.filter(visible).sort((a, b) => a.t - b.t);
+    if (!list.length) ol.append(h("li", { class: "mk", text: "אין סימונים להצגה." }));
+    for (const m of list) { const li = markItem(m); markEls.set(m.id, li); ol.append(li); }
+  }
+  function markItem(m) {
+    const li = h("li", { class: `mk ${m.kind}${m.ev ? ` lv-${m.ev.level}` : ""}` });
+    const ico = m.kind === "task" ? "✅" : m.kind === "note" ? "📍" : ICON[m.ev && m.ev.kind] || "•";
+    li.append(h("div", { class: "mk-top" }, h("span", { class: "mk-ico", text: ico }),
+      h("span", { class: "mk-label", text: m.label || "" }), h("span", { class: "mk-time", text: clock(m.t) })));
+    const sub = [`+${dur(m.t - R.t0)}`];
+    if (m.speed != null) sub.push(`${fmt(m.speed)} קמ״ש`);
+    if (!hasVideo(m.t - prefs.preroll * 1000) && !hasVideo(m.t)) sub.push("בלי וידאו");
+    const subEl = h("div", { class: "mk-sub", text: sub.join(" · ") });
+    const c = checkFor(m);
+    if (c) subEl.append(h("br"), h("span", { class: `chk ${c.cls}`, text: c.text }));
+    li.append(subEl);
+    if (m.kind !== "event" || m.note || m.rating) {
+      const up = h("button", { class: m.rating === 1 ? "on1" : "", title: "טוב", text: "👍" });
+      const down = h("button", { class: m.rating === -1 ? "on-1" : "", title: "לשיפור", text: "👎" });
+      const setR = (v) => { m.rating = m.rating === v ? 0 : v; up.className = m.rating === 1 ? "on1" : "";
+                           down.className = m.rating === -1 ? "on-1" : ""; setDirty(); };
+      up.onclick = () => setR(1); down.onclick = () => setR(-1);
+      const note = h("input", { type: "text", value: m.note || "", placeholder: "הערה…", maxlength: "300" });
+      note.onchange = () => { m.note = note.value.trim(); setDirty(); };
+      li.append(h("div", { class: "mk-edit" }, up, down, note));
+    }
+    li.onclick = (e) => { if (!e.target.closest("button, input")) jumpTo(m); };
+    return li;
+  }
+  function setDirty() { dirty = true; $("b-save").disabled = false; }
+  const hasVideo = (t) => CAMS.some((c) => segAt(c, t));
+  function jumpTo(m) { seek(m.t - prefs.preroll * 1000, true); }
+
+  // ============================== PLAYBACK ==============================
+  // The ride's clock is wall time. Each camera plays the part (file) that covers that time; the front camera
+  // keeps the time while it plays and the rear follows it (or the other way round after ⇄).
+  function segAt(cam, t) {
+    if (!R) return null;
+    for (const g of R.segs[cam]) if (t >= g.start && t < g.end) return g;
+    return null;
+  }
+  function nextStart(t) {
+    let best = null;
+    for (const cam of CAMS) for (const g of R.segs[cam]) if (g.start > t && (best == null || g.start < best)) best = g.start;
+    return best;
+  }
+  function setSeg(cam, g) {
+    const v = V[cam];
+    if (v.seg === g) return v.loading || Promise.resolve();
+    v.seg = g;
+    v.box.classList.toggle("novideo", !g);
+    if (!g) { v.el.pause(); v.loading = null; return Promise.resolve(); }
+    if (!g.url) g.url = URL.createObjectURL(g.file);
+    v.el.src = g.url;
+    const p = (async () => {
+      await once(v.el, ["loadedmetadata", "error"], 10000);
+      if (v.seg === g && !Number.isFinite(v.el.duration)) await fixDuration(v.el);
+    })();
+    v.loading = p;
+    p.finally(() => { if (v.loading === p) v.loading = null; });
+    return p;
+  }
+  async function seek(t, play = P.playing) {
+    if (!R) return;
+    P.t = Math.min(R.t1, Math.max(R.t0, t));
+    const token = ++P.token;
+    for (const cam of CAMS) V[cam].el.pause();
+    await Promise.all(CAMS.map(async (cam) => {
+      const g = segAt(cam, P.t);
+      await setSeg(cam, g);
+      if (token === P.token && g && V[cam].seg === g) V[cam].el.currentTime = Math.max(0, (P.t - g.start) / 1000);
+    }));
+    if (token !== P.token) return;
+    setPlaying(play);
+  }
+  function setPlaying(on) {
+    P.playing = !!on && !!R;
+    $("c-play").textContent = P.playing ? "⏸" : "▶";
+    for (const cam of CAMS) {
+      const v = V[cam];
+      if (P.playing && v.seg && !v.loading) { v.el.playbackRate = prefs.rate; v.el.play().catch(() => {}); }
+      else v.el.pause();
+    }
+  }
+  async function switchTo(cam, g) {
+    const v = V[cam];
+    v.switching = true;
+    try {
+      await setSeg(cam, g);
+      if (g && v.seg === g) {
+        v.el.currentTime = Math.max(0, (P.t - g.start) / 1000);
+        if (P.playing) { v.el.playbackRate = prefs.rate; v.el.play().catch(() => {}); }
+      }
+    } finally { v.switching = false; }
+  }
+
+  function tick(now) {
+    const dt = P.last ? Math.min(250, now - P.last) : 0;
+    P.last = now;
+    if (R && P.playing && !P.drag) {
+      const order = P.main === "front" ? ["front", "rear"] : ["rear", "front"];
+      const clk = order.find((c) => { const v = V[c];
+        return v.seg && !v.loading && !v.switching && !v.el.paused && !v.el.ended && v.el.readyState >= 2; });
+      if (clk) P.t = V[clk].seg.start + V[clk].el.currentTime * 1000;
+      else if (!CAMS.some((c) => V[c].loading || V[c].switching)) P.t += dt * prefs.rate;
+      if (P.t >= R.t1) { P.t = R.t1; setPlaying(false); }
+      for (const cam of CAMS) {
+        const v = V[cam], g = segAt(cam, P.t);
+        if (g !== v.seg) { if (!v.switching) switchTo(cam, g); continue; }
+        if (!g || v.loading || v.switching) continue;
+        const want = (P.t - g.start) / 1000;
+        if (cam !== clk && Math.abs(v.el.currentTime - want) > 0.35) v.el.currentTime = want;
+        if (v.el.paused && !v.el.ended && P.playing) { v.el.playbackRate = prefs.rate; v.el.play().catch(() => {}); }
+      }
+      if (!clk && !hasVideo(P.t)) {             // a gap between parts (the video reconnected): skip it
+        const n = nextStart(P.t);
+        if (n != null && n - P.t > 1500) seek(n, true);
+      }
+    }
+    if (R) render();
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+
+  // ============================== TIMELINE, HUD, MAP ==============================
+  const xOf = (t) => ((t - R.t0) / (R.t1 - R.t0)) * 100;
+  function renderTimeline() {
+    const tl = $("timeline");
+    tl.querySelectorAll(".tl-seg, .tl-mark").forEach((e) => e.remove());
+    for (const cam of CAMS) for (const g of R.segs[cam]) {
+      tl.append(h("div", { class: `tl-seg ${cam}`, style: `left:${xOf(g.start)}%;width:${Math.max(0.2, xOf(g.end) - xOf(g.start))}%`,
+                           title: `${cam === "front" ? "קדמית" : "אחורית"} ${g.name}` }));
+    }
+    for (const m of R.s.marks.filter(visible)) {
+      const d = h("div", { class: `tl-mark ${m.kind}${m.ev && m.ev.level === "alarm" ? " alarm" : ""}`,
+                           style: `left:${xOf(m.t)}%`, title: `${clock(m.t)} ${m.label || ""}` });
+      d.onpointerdown = (e) => { e.stopPropagation(); jumpTo(m); };
+      tl.append(d);
+    }
+  }
+  const tl = $("timeline");
+  const tAtX = (x) => { const r = tl.getBoundingClientRect(); return R.t0 + Math.min(1, Math.max(0, (x - r.left) / r.width)) * (R.t1 - R.t0); };
+  let wasPlaying = false;
+  tl.onpointerdown = (e) => {
+    if (!R) return;
+    tl.setPointerCapture(e.pointerId); P.drag = true; wasPlaying = P.playing; setPlaying(false);
+    P.t = tAtX(e.clientX);
+  };
+  tl.onpointermove = (e) => {
+    if (!R) return;
+    const t = tAtX(e.clientX), hv = $("tl-hover");
+    hv.style.display = "block"; hv.style.left = `${xOf(t)}%`; hv.textContent = `${clock(t)} (+${dur(t - R.t0)})`;
+    if (P.drag) P.t = t;
+  };
+  tl.onpointerleave = () => { $("tl-hover").style.display = "none"; };
+  tl.onpointerup = (e) => { if (!P.drag) return; P.drag = false; seek(tAtX(e.clientX), wasPlaying); };
+
+  let lastHud = "", lastMapIdx = -1, lastNow = null;
+  function render() {
+    $("tl-cur").style.left = `${xOf(P.t)}%`;
+    $("clock").innerHTML = `<b>${clock(P.t)}</b> <span>+${dur(P.t - R.t0)} / ${dur(R.t1 - R.t0)}</span>`;
+    const s = sampleAt(P.t);
+    const hud = s ? `<span><b>${fmt(s[3])}</b> קמ״ש</span><span>הטיה <b>${fmt(s[4] == null ? null : Math.abs(s[4]))}°</b>${s[4] > 2 ? " ימ׳" : s[4] < -2 ? " שמ׳" : ""}</span>` +
+      `<span><b>${fmt(s[5], 2)}</b> g</span>` : "";
+    if (hud !== lastHud) { $("hud").innerHTML = hud; $("hud").dir = "rtl"; lastHud = hud; }
+    // the mark being watched: the latest one whose replay window holds the current time
+    let cur = null;
+    for (const m of R.s.marks) if (visible(m) && P.t >= m.t - prefs.preroll * 1000 - 500 && P.t <= m.t + 6000) cur = m;
+    if ((cur && cur.id) !== lastNow) {
+      markEls.forEach((li, id) => li.classList.toggle("now", cur && id === cur.id));
+      if (cur && markEls.get(cur.id)) markEls.get(cur.id).scrollIntoView({ block: "nearest" });
+      lastNow = cur && cur.id;
+    }
+    if (map && posMarker) {
+      const i = idxAt(P.t);
+      if (i !== lastMapIdx && i >= 0) {
+        lastMapIdx = i;
+        const p = R.s.track[i];
+        if (p[1] != null && Math.abs(p[0] - P.t) < 3000) { posMarker.setLatLng([p[1], p[2]]); if (!map.hasLayer(posMarker)) posMarker.addTo(map); }
+      }
+    }
+  }
+
+  let map = null, posMarker = null;
+  function buildMap() {
+    const box = $("map");
+    if (map) { map.remove(); map = null; posMarker = null; }
+    box.className = "map"; box.innerHTML = "";
+    const pts = R.s.track.filter((s) => s[1] != null).map((s) => [s[1], s[2]]);
+    if (!pts.length) { box.classList.add("off"); box.textContent = "אין נתוני GPS בנסיעה הזו."; return; }
+    if (!window.L) { box.classList.add("off"); box.textContent = "המפה צריכה חיבור לאינטרנט."; return; }
+    map = L.map(box, { zoomControl: true });
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
+    const line = L.polyline(pts, { color: "#4cc9f0", weight: 4, opacity: 0.8 }).addTo(map);
+    for (const m of R.s.marks) {
+      if (m.lat == null || !(m.kind === "task" || m.kind === "note" || (m.ev && !MINOR.has(m.ev.kind)))) continue;
+      const color = m.kind === "task" ? "#3fb950" : m.kind === "note" ? "#4cc9f0" : m.ev.level === "alarm" ? "#f85149" : "#d29922";
+      L.circleMarker([m.lat, m.lon], { radius: m.kind === "event" ? 5 : 7, color, fillOpacity: 0.85, weight: 2 })
+        .bindTooltip(`${clock(m.t)} ${m.label || ""}`).on("click", () => jumpTo(m)).addTo(map);
+    }
+    posMarker = L.circleMarker(pts[0], { radius: 8, color: "#fff", fillColor: "#1f6feb", fillOpacity: 1, weight: 3 });
+    map.fitBounds(line.getBounds(), { maxZoom: 17, padding: [10, 10] });
+    lastMapIdx = -1;
+  }
+  window.leafletReady = () => { if (R && !map) buildMap(); };
+
+  // ============================== SAVE + PRINT ==============================
+  async function save() {
+    if (!R) return;
+    const text = JSON.stringify(R.s), name = R.sessionFile.name;
+    if (R.saveDir) {
+      try {
+        let p = await R.saveDir.queryPermission({ mode: "readwrite" });
+        if (p !== "granted") p = await R.saveDir.requestPermission({ mode: "readwrite" });
+        if (p === "granted") {
+          const w = await (await R.saveDir.getFileHandle(name, { create: true })).createWritable();
+          await w.write(text); await w.close();
+          dirty = false; $("b-save").disabled = true;
+          return toast(`נשמר ב-${name}`);
+        }
+      } catch (e) { console.warn(e); }
+    }
+    const a = h("a", { href: URL.createObjectURL(new Blob([text], { type: "application/json" })), download: name });
+    document.body.append(a); a.click(); a.remove();
+    dirty = false; $("b-save").disabled = true;
+    toast(`הורד קובץ ${name}: שימו אותו במקום הקובץ הישן בתיקיית הנסיעה.`);
+  }
+
+  function printSummary() {
+    const s = R.s, st = rideStats(), box = $("print");
+    box.innerHTML = "";
+    box.append(h("h2", { text: `סיכום נסיעה ${s.id || ""}` }));
+    box.append(h("p", { text: `${new Date(s.started).toLocaleDateString("he-IL")} · ${clock(R.t0)}–${clock(R.t1)} (${dur(R.t1 - R.t0)}) · ` +
+      `רוכב/ת: ${s.rider || "--"} · מלווה: ${s.instructor || "--"} · מרחק ${fmt(st.km, 1)} ק״מ · ` +
+      `מהירות מרבית ${fmt(st.vmax)} קמ״ש · הטיה מרבית ${fmt(st.lmax)}° · משימות ${st.done}/${st.total}` }));
+    const RATE = { 1: "👍", "-1": "👎", 0: "" };
+    const notDone = [];
+    for (const c of s.catalog || []) {
+      const rows = [];
+      for (const t of c.tasks) {
+        const ms = s.marks.filter((m) => m.kind === "task" && m.task === t.id);
+        if (!ms.length) { notDone.push(t.title); continue; }
+        for (const m of ms) {
+          const chk = checkFor(m);
+          rows.push(h("tr", {}, h("td", { text: t.title }), h("td", { text: `${clock(m.t)} ${RATE[m.rating] || ""}` }),
+            h("td", { text: chk ? chk.text : "" }), h("td", { text: m.note || "" })));
+        }
+      }
+      if (!rows.length) continue;
+      box.append(h("h2", { text: c.title }));
+      box.append(h("table", {}, h("tr", {}, ...["משימה", "שעה", "מהחיישנים", "הערה"].map((x) => h("th", { text: x }))), ...rows));
+    }
+    const notes = s.marks.filter((m) => m.kind === "note");
+    if (notes.length) {
+      box.append(h("h2", { text: "הערות חופשיות" }));
+      box.append(h("table", {}, ...notes.map((m) => h("tr", {}, h("td", { text: clock(m.t) }),
+        h("td", { text: `${m.label || ""}${m.note && m.note !== m.label ? ` – ${m.note}` : ""} ${RATE[m.rating] || ""}` })))));
+    }
+    const ev = s.marks.filter((m) => m.kind === "event" && m.ev && !MINOR.has(m.ev.kind));
+    if (ev.length) {
+      box.append(h("h2", { text: "אירועים מהחיישנים" }));
+      box.append(h("table", {}, ...ev.map((m) => h("tr", {}, h("td", { text: clock(m.t) }),
+        h("td", { text: `${ICON[m.ev.kind] || ""} ${m.label}` }), h("td", { text: m.speed != null ? `${fmt(m.speed)} קמ״ש` : "" }),
+        h("td", { text: m.note || "" })))));
+    }
+    if (notDone.length) {
+      box.append(h("h2", { text: "משימות שלא בוצעו בנסיעה הזו" }));
+      box.append(h("p", { class: "dim", text: notDone.join(" · ") }));
+    }
+    print();
+  }
+
+  // ============================== CONTROLS ==============================
+  for (const s of [5, 10, 15, 20, 30]) $("f-pre").append(h("option", { value: s, text: `${s} שנ׳` }));
+  for (const r of [0.25, 0.5, 1, 1.5, 2, 4]) $("c-rate").append(h("option", { value: r, text: `×${r}` }));
+  $("f-pre").value = String(prefs.preroll);
+  $("c-rate").value = String(prefs.rate);
+  for (const k of ["task", "note", "event", "minor"]) {
+    const cb = $(`f-${k}`); cb.checked = !!prefs.show[k];
+    cb.onchange = () => { prefs.show[k] = cb.checked; savePrefs(); if (R) { renderMarks(); renderTimeline(); lastNow = null; } };
+  }
+  $("f-pre").onchange = (e) => { prefs.preroll = Number(e.target.value); savePrefs(); if (R) renderMarks(); };
+  $("c-rate").onchange = (e) => { prefs.rate = Number(e.target.value); savePrefs(); for (const c of CAMS) V[c].el.playbackRate = prefs.rate; };
+  $("c-play").onclick = () => R && (P.playing ? setPlaying(false) : P.t >= R.t1 ? seek(R.t0, true) : seek(P.t, true));
+  $("c-back").onclick = () => R && seek(P.t - 10000);
+  $("c-fwd").onclick = () => R && seek(P.t + 10000);
+  const visibleSorted = () => R.s.marks.filter(visible).sort((a, b) => a.t - b.t);
+  function nextMark(dir) {
+    if (!R) return;
+    const pre = prefs.preroll * 1000, list = visibleSorted();
+    const m = dir > 0 ? list.find((x) => x.t - pre > P.t + 500) : [...list].reverse().find((x) => x.t - pre < P.t - 2000);
+    if (m) jumpTo(m);
+  }
+  $("c-next").onclick = () => nextMark(1);
+  $("c-prev").onclick = () => nextMark(-1);
+  $("c-swap").onclick = () => {
+    P.main = P.main === "front" ? "rear" : "front";
+    for (const cam of CAMS) V[cam].box.classList.toggle("main", cam === P.main);
+  };
+  $("b-save").onclick = save;
+  $("b-print").onclick = () => R && printSummary();
+  $("b-files").onclick = () => $("in-files").click();
+  $("in-files").onchange = (e) => { openFiles([...e.target.files]); e.target.value = ""; };
+  $("in-dir").onchange = (e) => { openFiles([...e.target.files]); e.target.value = ""; };
+  $("b-open").onclick = async () => {
+    if (typeof window.showDirectoryPicker === "function") {
+      try {
+        const dir = await window.showDirectoryPicker({ id: "bike-rides-review", mode: "readwrite" });
+        return openFiles(await filesFromHandle(dir));
+      } catch (e) { if (e.name === "AbortError") return; console.warn(e); }
+    }
+    $("in-dir").click();
+  };
+  addEventListener("keydown", (e) => {
+    if (!R || e.target.closest("input, select, textarea") || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.code === "Space") { e.preventDefault(); $("c-play").click(); }
+    else if (e.code === "ArrowRight") { e.preventDefault(); seek(P.t + 5000); }
+    else if (e.code === "ArrowLeft") { e.preventDefault(); seek(P.t - 5000); }
+    else if (e.code === "ArrowDown") { e.preventDefault(); nextMark(1); }
+    else if (e.code === "ArrowUp") { e.preventDefault(); nextMark(-1); }
+  });
+  addEventListener("keyup", (e) => { if (e.code === "Space" && e.target.closest("button")) e.preventDefault(); });
+  document.addEventListener("click", (e) => { const b = e.target.closest(".controls button"); if (b) b.blur(); });
+  addEventListener("dragover", (e) => { e.preventDefault(); document.body.classList.add("drag"); });
+  addEventListener("dragleave", (e) => { if (!e.relatedTarget) document.body.classList.remove("drag"); });
+  addEventListener("drop", async (e) => {
+    e.preventDefault(); document.body.classList.remove("drag");
+    openFiles(await filesFromDrop(e.dataTransfer));
+  });
+  addEventListener("beforeunload", (e) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
+
+  // The folder the dashboard records into (kept by the dashboard; only on the same site, not from file://)
+  (async () => {
+    if (typeof window.showDirectoryPicker !== "function" || !window.indexedDB || location.protocol === "file:") return;
+    const root = await new Promise((resolve) => {
+      const open = indexedDB.open("bike-ride-tasks", 1);
+      open.onupgradeneeded = () => open.result.createObjectStore("kv");
+      open.onerror = () => resolve(null);
+      open.onsuccess = () => {
+        try {
+          const r = open.result.transaction("kv").objectStore("kv").get("rides-root");
+          r.onsuccess = () => resolve(r.result || null); r.onerror = () => resolve(null);
+        } catch { resolve(null); }
+      };
+    });
+    if (!root) return;
+    const b = $("b-saved");
+    b.hidden = false; b.textContent = `📁 ${root.name || "הנסיעות השמורות"}`;
+    b.onclick = async () => {
+      try {
+        let p = await root.queryPermission({ mode: "readwrite" });
+        if (p !== "granted") p = await root.requestPermission({ mode: "readwrite" });
+        if (p !== "granted") return toast("אין הרשאה לתיקייה.", true);
+        openFiles(await filesFromHandle(root));
+      } catch (e) { toast(e.message, true); }
+    };
+  })();
+  </script>
+</body>
+</html>

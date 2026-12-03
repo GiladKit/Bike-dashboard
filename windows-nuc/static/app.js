@@ -678,6 +678,7 @@ function connect() {
   };
   ws.onmessage = (ev) => {
     const m = JSON.parse(ev.data);
+    window.dispatchEvent(new CustomEvent("bike:ws", { detail: m }));    // for tasks.js (ride tasks + recording)
     if (m.type === "telemetry") onTelemetry(m);
     else if (m.type === "video_restart") setTimeout(reconnectVideo, 1500);   // the NUC changed the quality
     else if (m.type === "event") addEvent(m, true);

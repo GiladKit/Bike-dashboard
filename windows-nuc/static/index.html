@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Bike Dashboard</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-  <link rel="stylesheet" href="/static/style.css?v=7">
+  <link rel="stylesheet" href="/static/style.css?v=8">
+  <link rel="stylesheet" href="/static/tasks.css?v=8">
 </head>
 <body class="layout-side">
   <div id="alarm-overlay"></div>
@@ -19,6 +20,8 @@
       <span class="pill" id="pill-imu">IMU</span>
       <span class="pill" id="pill-head">HEAD</span>
       <span class="pill" id="pill-gps">GPS</span>
+      <span class="pill rec" id="pill-rec" hidden>REC</span>
+      <button id="btn-tasks" title="Ride tasks: checklist, recording and review (T)" aria-controls="tasks">📋 Ride tasks</button>
       <button id="btn-sound" title="Alarm sound">🔇</button>
       <button id="btn-settings" title="Video, picture and layout settings" aria-controls="settings">⚙ Settings</button>
     </div>
@@ -304,6 +307,8 @@
   </aside>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="/static/app.js?v=7"></script>
+  <script src="/static/app.js?v=8"></script>
+  <script src="/static/ride-tasks.js?v=8"></script>
+  <script src="/static/tasks.js?v=8"></script>
 </body>
 </html>

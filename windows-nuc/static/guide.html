@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>מדריך משימות רכיבה</title>
+  <style>
+    :root { --bg: #0d1117; --panel: #161b22; --line: #30363d; --text: #e6edf3; --dim: #8b949e;
+            --ok: #3fb950; --warn: #d29922; --bad: #f85149; --accent: #4cc9f0; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text);
+           font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+    .wrap { max-width: 920px; margin: 0 auto; padding: 18px 20px 60px; }
+    header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+    h1 { font-size: 24px; margin: 0 0 6px; }
+    button { background: #21262d; color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+             padding: 5px 12px; cursor: pointer; font: inherit; font-size: 13px; }
+    .intro { color: var(--text); max-width: 70ch; }
+    .safety { color: #ffb3ad; }
+    nav { margin: 16px 0 8px; padding: 10px 14px; background: var(--panel); border: 1px solid var(--line);
+          border-radius: 8px; columns: 2 260px; column-gap: 28px; }
+    nav b { display: block; color: var(--accent); margin-top: 4px; break-after: avoid; }
+    nav a { display: block; color: var(--text); text-decoration: none; font-size: 14px; padding: 1px 0; }
+    nav a:hover { color: var(--accent); }
+    h2 { font-size: 19px; color: var(--accent); margin: 30px 0 10px; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+    .task { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px;
+            margin: 10px 0; break-inside: avoid; scroll-margin-top: 14px; }
+    .task:target { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(76, 201, 240, .25); }
+    .task h3 { margin: 0 0 4px; font-size: 17px; }
+    .goal { margin: 0 0 8px; }
+    .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 24px; }
+    .cols h4 { margin: 4px 0 2px; font-size: 13px; color: var(--dim); font-weight: 600; }
+    ol, ul { margin: 0; padding-right: 20px; padding-left: 0; }
+    li { margin: 2px 0; }
+    .meta { margin: 8px 0 0; font-size: 13.5px; color: var(--dim); }
+    .meta b { color: var(--text); font-weight: 600; }
+    .rule { margin: 8px 0 0; font-size: 13.5px; padding: 6px 10px; border-right: 3px solid var(--warn); background: #1d1a12; }
+    .warn { margin: 0 0 8px; color: #ffb3ad; font-weight: 600; }
+    .err { color: var(--bad); }
+    @media (max-width: 700px) { .cols { grid-template-columns: 1fr; } }
+    @media print {
+      :root { --bg: #fff; --panel: #fff; --line: #bbb; --text: #000; --dim: #444; --accent: #0b5f7d; }
+      button, nav { display: none; }
+      .wrap { padding: 0; max-width: none; }
+      .rule { background: #fff7e0; }
+      .safety, .warn { color: #a00; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1 id="title">מדריך משימות רכיבה</h1>
+        <p class="intro" id="intro"></p>
+        <p class="safety" id="safety"></p>
+      </div>
+      <button onclick="print()">🖨 הדפסה</button>
+    </header>
+    <nav id="toc"></nav>
+    <main id="out"></main>
+  </div>
+  <script src="ride-tasks.js"></script>
+  <script>
+    "use strict";
+    const CHECK_TEXT = {
+      full_stop: "הסקירה בודקת אם המהירות ירדה ל-0 קמ״ש סביב הסימון (לפי ה-GPS).",
+      head_check: "הסקירה בודקת אם חיישן הקסדה זיהה מבט מעבר לכתף סביב הסימון.",
+      lean: "הסקירה מציגה את זווית ההטיה הגדולה ביותר סביב הסימון.",
+      brake: "הסקירה מציגה את הבלימה החזקה ביותר (g) סביב הסימון.",
+      speed: "הסקירה מציגה מהירות נמוכה, ממוצעת וגבוהה סביב הסימון.",
+      smooth: "הסקירה מציגה טלטלות, בלימות חזקות ומהמורות סביב הסימון.",
+    };
+    const h = (tag, attrs = {}, ...kids) => {
+      const e = document.createElement(tag);
+      for (const [k, v] of Object.entries(attrs)) k === "text" ? (e.textContent = v) : e.setAttribute(k, v);
+      for (const k of kids) if (k != null) e.append(k);
+      return e;
+    };
+    if (typeof RIDE_TASKS === "undefined") {
+      document.getElementById("out").append(h("p", { class: "err", text: "ride-tasks.js לא נטען." }));
+    } else {
+      document.getElementById("title").textContent = `מדריך: ${RIDE_TASKS.title}`;
+      document.getElementById("intro").textContent = RIDE_TASKS.intro || "";
+      document.getElementById("safety").textContent = RIDE_TASKS.safety ? `⚠ ${RIDE_TASKS.safety}` : "";
+      const toc = document.getElementById("toc"), out = document.getElementById("out");
+      for (const c of RIDE_TASKS.categories) {
+        toc.append(h("b", { text: c.title }));
+        out.append(h("h2", { id: `cat-${c.id}`, text: c.title }));
+        for (const t of c.tasks) {
+          toc.append(h("a", { href: `#${t.id}`, text: t.title }));
+          const card = h("section", { class: "task", id: t.id }, h("h3", { text: t.title }));
+          if (t.safety) card.append(h("p", { class: "warn", text: `⚠ ${t.safety}` }));
+          if (t.goal) card.append(h("p", { class: "goal", text: t.goal }));
+          const cols = h("div", { class: "cols" });
+          if (t.steps && t.steps.length) {
+            cols.append(h("div", {}, h("h4", { text: "ביצוע (מה הרוכב עושה)" }),
+                                  h("ol", {}, ...t.steps.map((s) => h("li", { text: s })))));
+          }
+          if (t.watch && t.watch.length) {
+            cols.append(h("div", {}, h("h4", { text: "מה המלווה בודק" }),
+                                  h("ul", {}, ...t.watch.map((s) => h("li", { text: s })))));
+          }
+          card.append(cols);
+          if (t.rule) card.append(h("p", { class: "rule", text: `תקנות: ${t.rule}` }));
+          const meta = [];
+          if (t.where) meta.push(["איפה לתרגל: ", t.where]);
+          if (t.check && CHECK_TEXT[t.check]) meta.push(["בסקירה אחרי הנסיעה: ", CHECK_TEXT[t.check]]);
+          for (const [k, v] of meta) card.append(h("p", { class: "meta" }, h("b", { text: k }), v));
+          out.append(card);
+        }
+      }
+      if (location.hash) setTimeout(() => document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView(), 50);
+    }
+  </script>
+</body>
+</html>
