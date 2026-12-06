@@ -39,8 +39,8 @@
           <svg id="prediction-frame" viewBox="0 0 1600 900" aria-label="Simulated travel distance">
             <svg width="100%" height="100%" viewBox="0 0 1000 1000" preserveAspectRatio="none">
               <g id="prediction-strip">
-                <polygon id="prediction-road" fill="#a4abb0" fill-opacity="0.20" stroke="#c3c8cb" stroke-opacity="0.38" vector-effect="non-scaling-stroke"/>
-                <path id="prediction-arrow" fill="none" stroke="#c3c8cb" stroke-opacity="0.5" stroke-width="2" vector-effect="non-scaling-stroke"/>
+                <polygon id="prediction-road" fill="#79cbe3" fill-opacity="0.20" stroke="#a4dfee" stroke-opacity="0.38" vector-effect="non-scaling-stroke"/>
+                <path id="prediction-arrow" fill="none" stroke="#a4dfee" stroke-opacity="0.5" stroke-width="2" vector-effect="non-scaling-stroke"/>
               </g>
             </svg>
           </svg>
@@ -297,6 +297,7 @@
 
       <h3>This screen only</h3>
       <label><input id="prediction-enabled" type="checkbox"> Predictive display test</label>
+      <div class="row"><label for="prediction-source">Speed source</label><select id="prediction-source"><option value="manual">Manual</option><option value="gps">GPS</option></select></div>
       <div class="row"><label for="prediction-speed">Manual speed (km/h)</label>
         <input id="prediction-speed" type="number" min="0" max="300" step="1" value="10" aria-label="Manual speed in km/h"></div>
       <div class="row"><label for="prediction-delay">Latency source</label>

@@ -593,6 +593,7 @@ const fmt = (v, d = 0) => {
 };
 const COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 
+let predictionGpsSpeed = null, predictionGpsExpires = 0;
 function onTelemetry(m) {
   const imuOk = m.imu && m.imu_age !== null && m.imu_age < 1;
   const gpsOk = m.gps && m.gps.fix && m.gps_age !== null && m.gps_age < 3;
@@ -601,6 +602,9 @@ function onTelemetry(m) {
   pill("pill-gps", gpsOk ? "ok" : m.gps && m.gps_age < 3 ? "warn" : "bad",
     `GPS ${m.gps ? fmt(m.gps.sats) : "--"} sat`);
 
+  predictionGpsSpeed = gpsOk && Number.isFinite(m.gps.speed) && m.gps.speed >= 0 ? m.gps.speed : null;
+  predictionGpsExpires = performance.now() + (3 - m.gps_age) * 1000;
+  if ($("prediction-source").value === "gps") renderPredictionTest();
   $("speed").textContent = gpsOk ? fmt(m.gps.speed) : "--";
   $("speed").parentElement.classList.toggle("stale", !gpsOk);
   if (gpsOk) {
@@ -698,6 +702,8 @@ function connect() {
   const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
   ws.onopen = () => { backoff = 500; pill("pill-ws", "ok", "LINK"); };
   ws.onclose = () => {
+    predictionGpsSpeed = null;
+    renderPredictionTest();
     pill("pill-ws", "bad", "LINK");
     setTimeout(connect, backoff); backoff = Math.min(backoff * 2, 5000);
   };
@@ -721,7 +727,10 @@ connect();
 // Illustrative ground perspective. Distance is measured forward from the fixed near edge.
 function renderPredictionTest() {
   const element = id => document.getElementById(id);
-  const speed = Math.min(300, Math.max(0, Number(element("prediction-speed").value)));
+  const useGps = element("prediction-source").value === "gps";
+  element("prediction-speed").disabled = useGps;
+  const gpsSpeed = performance.now() < predictionGpsExpires ? predictionGpsSpeed : null;
+  const speed = useGps ? gpsSpeed : Math.min(300, Math.max(0, Number(element("prediction-speed").value)));
   const source = element("prediction-delay").value;
   const front = live.front;
   const ready = front?.fps > 0 && Number.isFinite(front.rtt) && Number.isFinite(front.buffer);
@@ -739,10 +748,12 @@ function renderPredictionTest() {
   element("prediction-strip").setAttribute("visibility", metres ? "visible" : "hidden");
   element("prediction-road").setAttribute("points", `215,${imageBottom} 785,${imageBottom} ${farX},${farY} ${1000-farX},${farY}`);
   element("prediction-arrow").setAttribute("d", `M${farX} ${farY} H796 M796 ${farY} V${imageBottom} m-5 -10 l5 10 5 -10 M791 ${farY+10} l5 -10 5 10`);
-  element("prediction-reading").textContent = delay === null ? "TEST · waiting for video latency"
-    : `TEST · ${source === "live" ? "≈ " : ""}${Math.round(delay)} ms · ${metres.toFixed(2)} m`;
+  const label = useGps ? "GPS" : "TEST";
+  element("prediction-reading").textContent = speed === null ? "Waiting for GPS speed"
+    : delay === null ? label + " · waiting for video latency"
+    : `${label} · ${source === "live" ? "≈ " : ""}${Math.round(delay)} ms · ${metres.toFixed(2)} m`;
 }
-for (const id of ["prediction-enabled", "prediction-speed", "prediction-delay"]) {
+for (const id of ["prediction-enabled", "prediction-source", "prediction-speed", "prediction-delay"]) {
   document.getElementById(id).addEventListener("input", renderPredictionTest);
 }
 renderPredictionTest();
