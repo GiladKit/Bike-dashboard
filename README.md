@@ -19,7 +19,8 @@ record the ride on their own computer, and review it afterwards.
 |---|---|---|
 | `windows-nuc/` | **The current version** for the Intel NUC (Windows 11) | [README-WINDOWS.md](windows-nuc/README-WINDOWS.md) |
 | `raspberry-pi-sd/` | **The current version** for a Raspberry Pi 4: copy `bike-dashboard/` to the SD card, or clone this repo on the Pi | [READ-ME-FIRST.txt](raspberry-pi-sd/READ-ME-FIRST.txt), [README-PI.md](raspberry-pi-sd/bike-dashboard/README-PI.md) |
-| `docs/` | Ride tasks, recording and review; keeping the video up while riding | [README-RIDE-TASKS.md](docs/README-RIDE-TASKS.md), [STABILITY.md](docs/STABILITY.md), [CONNECTIVITY.md](docs/CONNECTIVITY.md) |
+| `docs/` | Ride tasks, recording and review; keeping the video up while riding | [README-RIDE-TASKS.md](docs/README-RIDE-TASKS.md), [STABILITY.md](docs/STABILITY.md), [CONNECTIVITY.md](docs/CONNECTIVITY.md), [RELAY.md](docs/RELAY.md) |
+| `relay-server/` | Sets up your own server as the video relay (Ubuntu/Debian, in your tailnet) | [RELAY.md](docs/RELAY.md) |
 | `hardware/telemetry-hat/` | The custom HAT: schematic (PDF/PNG), BOM, and the script that draws them | [README.md](hardware/telemetry-hat/README.md) |
 | `tools/sync_shared.py` | Keeps the files shared by the NUC and Pi versions identical (see below) | |
 | `archive/` | Earlier versions, kept for reference | [README.md](archive/README.md) |
@@ -47,6 +48,7 @@ Each version has a git tag. `git checkout v1-mjpeg` shows the repository as it w
 | `v8-ride-tasks` | 2026-12-03 | Ride-task checklist (Hebrew), recording on the instructor's computer, review player with jump-to-mark |
 | `v9-stability` | 2026-12-06 | Cameras recover by themselves: stall watchdog, finds a camera again under a new USB address, USB restart, launcher restarts the dashboard; camera drop/back events and the reason on NO SIGNAL. See [STABILITY.md](docs/STABILITY.md) |
 | `v10-4g-link` | 2026-12-06 | The 4G link on the dashboard (signal, round trip, Tailscale path per viewer), a coverage log, quality reacting to the signal; the rear camera small by default to save upload. See [CONNECTIVITY.md](docs/CONNECTIVITY.md) |
+| `v11-cloud-relay` | 2026-12-06 | The video relay server: the bike uploads each camera once over SRT to MediaMTX on your own server in the tailnet, and remote viewers watch from there. `relay-server/setup-relay.sh` installs and checks the server. See [RELAY.md](docs/RELAY.md) |
 
 The versions between v2 and v7 were made before the project was in git. Only their result, v7, was saved.
 This history was imported on 2026-12-03 from the saved copies, and each commit carries the date its

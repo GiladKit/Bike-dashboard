@@ -99,32 +99,27 @@ shared DERP servers.
    `peer relay` or `direct`, not `Tailscale relay (...)`. `tailscale status` on the viewer's computer shows
    the same.
 
-### Step 2: a cloud video relay (code; the next step)
+### Step 2: the video relay server (built: see [RELAY.md](RELAY.md))
 
 Today every viewer pulls their own copy of the video from the bike. Two viewers need twice the 4G upload.
-With a cloud relay, the bike sends each camera **once** to MediaMTX on your server, and every viewer watches
-from the server:
+With the relay, the bike sends each camera **once** to MediaMTX on your server, and every viewer away from
+the bike watches from the server:
 
 ```
  bike ──SRT over 4G, once──► your server (MediaMTX, in your tailnet) ──WebRTC──► viewer 1, viewer 2, …
 ```
 
 - **Upload stays the same however many people watch.**
-- **SRT re-sends lost packets** within a fixed delay window (about 0.2–0.4 s). That handles 4G loss better
+- **SRT re-sends lost packets** within a fixed delay window (0.3 s by default). That handles 4G loss better
   than WebRTC from the bike over a relay.
-- **The carrier's NAT stops mattering:** the bike only makes outgoing connections.
-- **Viewers watch from a server with a fixed public IP,** so their connections are direct.
+- **The carrier's NAT stops mattering:** the bike only makes outgoing connections, to a server with a public
+  IP, so Tailscale connects them directly.
 - **It stays private:** MediaMTX on the server listens only on its Tailscale address.
-- **Cost:** about 0.2–0.4 s more delay than a perfect direct connection. The direct path would stay
-  available as an option in ⚙ Settings.
+- **Cost:** about 0.3–0.4 s more delay than a perfect direct connection. Each screen can still choose
+  **Video from: The bike directly** in ⚙ Settings.
 
-What it involves:
-- MediaMTX on the server, the same program the bike runs, with SRT enabled.
-- On the bike, `server.py` sends each camera to `srt://<server's Tailscale IP>:8890` instead of the local
-  MediaMTX.
-- The dashboard page asks the server, not the bike, for the video.
-
-The same server can do steps 1 and 2.
+`relay-server/setup-relay.sh` sets up the server (including step 1's peer relay) and checks it. On the bike
+it is one setting: ⚙ Settings → **Relay server**.
 
 ### Later: two carriers
 

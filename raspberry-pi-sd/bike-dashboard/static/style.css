@@ -69,6 +69,10 @@ body.layout-equal main { grid-template-columns: repeat(6, minmax(0, 1fr));
 .nosignal { position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
   color: var(--dim); font-weight: 600; letter-spacing: 1px; background: #000; text-align: center; padding: 0 12px; }
 .cam.offline .nosignal { display: flex; }
+#prediction-preview { position: absolute; inset: 0; z-index: 1; pointer-events: none; color: white; }
+#prediction-preview[hidden] { display: none; }
+#prediction-frame { width: 100%; height: 100%; }
+#prediction-reading { position: absolute; top: 6px; right: 8px; background: #101419cc; padding: 2px 5px; font-size: 11px; }
 
 /* ============================== PANELS ============================== */
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
@@ -164,7 +168,9 @@ small { color: var(--dim); font-size: 11px; }
 .row { display: grid; grid-template-columns: 128px minmax(0, 1fr) 64px; gap: 8px; align-items: center; margin: 7px 0; }
 .row label { color: var(--text); font-size: 13px; }
 .row output { font-variant-numeric: tabular-nums; text-align: right; font-size: 12.5px; }
-.row select, .row input[type=range] { width: 100%; min-width: 0; }
+.row select, .row input[type=range], .row input[type=text] { width: 100%; min-width: 0; }
+.row input[type=text] { background: #0d1117; color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+                        padding: 4px 6px; font: inherit; font-size: 13px; box-sizing: border-box; }
 .row input[type=checkbox] { justify-self: start; width: 16px; height: 16px; }
 select { background: #0d1117; color: var(--text); border: 1px solid var(--line); border-radius: 6px;
   padding: 4px 6px; font: inherit; font-size: 13px; }

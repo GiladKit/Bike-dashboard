@@ -168,7 +168,9 @@ small { color: var(--dim); font-size: 11px; }
 .row { display: grid; grid-template-columns: 128px minmax(0, 1fr) 64px; gap: 8px; align-items: center; margin: 7px 0; }
 .row label { color: var(--text); font-size: 13px; }
 .row output { font-variant-numeric: tabular-nums; text-align: right; font-size: 12.5px; }
-.row select, .row input[type=range] { width: 100%; min-width: 0; }
+.row select, .row input[type=range], .row input[type=text] { width: 100%; min-width: 0; }
+.row input[type=text] { background: #0d1117; color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+                        padding: 4px 6px; font: inherit; font-size: 13px; box-sizing: border-box; }
 .row input[type=checkbox] { justify-self: start; width: 16px; height: 16px; }
 select { background: #0d1117; color: var(--text); border: 1px solid var(--line); border-radius: 6px;
   padding: 4px 6px; font: inherit; font-size: 13px; }

@@ -8,7 +8,7 @@ function pill(id, cls, text) {
 // Per-browser preferences (layout, mirror, low-delay playback). Never required: works without storage.
 const VIEW_KEY = "bike-dashboard-view";
 const view = Object.assign({ layout: "side", swapped: false, mirrorRear: true, lowLat: false, transport: "auto",
-                             autoTcpUntil: 0 },
+                             autoTcpUntil: 0, via: "auto" },
   (() => { try { return JSON.parse(localStorage.getItem(VIEW_KEY)) || {}; } catch { return {}; } })());
 const saveView = () => { try { localStorage.setItem(VIEW_KEY, JSON.stringify(view)); } catch { /* private mode */ } };
 
@@ -45,6 +45,7 @@ class WhepPlayer {
   constructor(name, video) {
     this.name = name; this.video = video; this.pc = null; this.session = null; this.timer = null;
     this.fps = 0; this.kbps = 0; this.playing = false; this.rtt = null; this.buffer = null; this.lost = 0;
+    this.via = null;           // "bike" or "relay": where this picture comes from (the NUC decides in auto)
   }
   async start() {
     this.stop();
@@ -64,10 +65,15 @@ class WhepPlayer {
     try {
       await pc.setLocalDescription(await pc.createOffer());
       await waitIce(pc, 2000);
-      const r = await fetch(`/whep/${this.name}${useTcp ? "?tcp=1" : ""}`, {
+      const q = new URLSearchParams();
+      if (useTcp) q.set("tcp", "1");
+      if (view.via !== "auto") q.set("via", view.via);
+      const qs = q.toString();
+      const r = await fetch(`/whep/${this.name}${qs ? "?" + qs : ""}`, {
         method: "POST", headers: { "Content-Type": "application/sdp" }, body: pc.localDescription.sdp });
       if (r.status !== 201) throw new Error(`${r.status} ${await r.text()}`);
       this.session = r.headers.get("Location");
+      this.via = r.headers.get("X-Video-Via") || "bike";
       await pc.setRemoteDescription({ type: "answer", sdp: await r.text() });
       applyLowLatency(pc);
     } catch (e) {
@@ -176,7 +182,30 @@ applyLayout();
 const live = {};               // latest numbers per camera, for the settings panel
 const targetFps = (name) => (srv.target_fps && srv.target_fps[name]) || srv.video_fps;
 
-function showNet(n) {        // the "4G" pill: modem signal, internet round trip, how each viewer is connected
+// The relay server: what the NUC reports about sending each camera to it, and - with "Video from" on
+// Automatic - moving this screen's picture to the relay once the relay has had that camera for 15 s.
+let relayMoved = 0;
+function showRelay(r) {
+  const el = $("relay-now");
+  if (!r || !r.host) { if (el) el.textContent = ""; return ""; }
+  const line = ["front", "rear"].map((n) => {
+    const c = r[n];
+    return !c ? `${n}: waiting` : c.up ? `${n} ✓ ${(c.kbps / 1000).toFixed(1)} Mbit/s${c.rtt_ms != null ? `, ${Math.round(c.rtt_ms)} ms` : ""}`
+                                       : `${n}: not reaching it (${c.error || c.state})`;
+  }).join(" · ");
+  if (el) el.textContent = `Now: ${line}.`;
+  if (view.via === "auto" && !r.lan && srv && srv.video_mode === "webrtc" && Date.now() - relayMoved > 30000) {
+    for (const [name, c] of Object.entries(cams)) {
+      if (c.player && c.player.via === "bike" && c.player.playing && r[name] && r[name].up && r[name].up_s >= 15) {
+        relayMoved = Date.now();
+        c.player.stop(); c.player.start();
+      }
+    }
+  }
+  return `Relay server ${r.host}: ${line}`;
+}
+
+function showNet(n, relayLine) {        // the "4G" pill: modem signal, internet round trip, how each viewer is connected
   if (!n || !n.grade) return;
   const m = n.modem || {};
   const sig = m.rsrp != null ? `${m.rsrp.toFixed(0)} dBm` : m.bars != null ? `${m.bars} bars` : "";
@@ -186,14 +215,14 @@ function showNet(n) {        // the "4G" pill: modem signal, internet round trip
   const viewers = (n.viewers || []).map((v) => `${v.name}: ${v.path}`).join("\n");
   $("pill-net").title = [`The bike's internet: ${n.grade}${n.why ? ` (${n.why})` : ""}`,
     m.operator ? `Operator: ${m.operator}${m.band ? `, ${m.band}` : ""}` : "",
-    viewers ? `Viewers over Tailscale:\n${viewers}` : ""].filter(Boolean).join("\n");
+    viewers ? `Viewers over Tailscale:\n${viewers}` : "", relayLine || ""].filter(Boolean).join("\n");
 }
 
 async function pollStatus() {
   try {
     const s = await (await fetch("/api/status", { cache: "no-store" })).json();
     window.dispatchEvent(new CustomEvent("bike:status", { detail: s }));    // for tasks.js (ride track)
-    showNet(s.net);
+    showNet(s.net, showRelay(s.relay));
     showImu(s.imu, s.head);
     for (const [name, c] of Object.entries(cams)) {
       const st = s.cameras[name];
@@ -282,7 +311,7 @@ const PRESETS = {
               keyframe_s: 2, quality: "best" },
 };
 const SEND_KEYS = ["video_mode", "video_size", "video_fps", "keyframe_s", "quality", "bitrate_kbps", "picture",
-                   "rotate_180", "imu_x", "imu_z", "head_x", "head_z", "auto_quality", "rear_light"];
+                   "rotate_180", "imu_x", "imu_z", "head_x", "head_z", "auto_quality", "rear_light", "relay"];
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const fmtPic = {
   brightness: (v) => (v > 0 ? "+" : "") + v.toFixed(2), contrast: (v) => "×" + v.toFixed(2),
@@ -319,6 +348,7 @@ function showDraft() {
   $("s-quality").value = draft.quality;
   $("s-auto").checked = draft.auto_quality !== false;
   $("s-rearlight").checked = draft.rear_light !== false;
+  if (document.activeElement !== $("s-relay")) $("s-relay").value = draft.relay || "";
   for (const cam of ["front", "rear"]) {
     $(`s-br-${cam}`).value = draft.bitrate_kbps[cam];
     $(`o-br-${cam}`).textContent = `${(draft.bitrate_kbps[cam] / 1000).toFixed(1)} Mbit/s`;
@@ -337,6 +367,7 @@ function showDraft() {
   $("v-layout").value = view.layout;
   $("v-lowlat").checked = view.lowLat;
   $("v-transport").value = view.transport;
+  $("v-via").value = view.via;
   const changed = SEND_KEYS.some((k) => JSON.stringify(draft[k]) !== JSON.stringify(srv[k]));
   $("set-apply").disabled = !changed;
   if (changed) setMsg("Not applied yet.");
@@ -353,7 +384,8 @@ function renderLive() {
     ["Round trip", ...["front", "rear"].map((n) => f(live[n]?.rtt, "ms"))],
     ["Buffer", ...["front", "rear"].map((n) => f(live[n]?.buffer, "ms"))],
     ["Lost packets", ...["front", "rear"].map((n) => (live[n]?.lost ?? "--").toString())],
-    ["Transport", ...["front", "rear"].map(() => (srv.video_mode !== "webrtc" ? "HTTP" : useTcp ? "TCP" : "UDP"))]];
+    ["Transport", ...["front", "rear"].map(() => (srv.video_mode !== "webrtc" ? "HTTP" : useTcp ? "TCP" : "UDP"))],
+    ["From", ...["front", "rear"].map((n) => (cams[n]?.player?.via === "relay" ? "relay server" : "bike"))]];
   if (liveAuto) {
     const a = liveAuto;
     $("auto-now").textContent = !a.enabled ? `Automatic quality is off. Now: ${a.now}.`
@@ -380,6 +412,7 @@ $("s-key").onchange = (e) => { draft.keyframe_s = Number(e.target.value); showDr
 $("s-quality").onchange = (e) => { draft.quality = e.target.value; showDraft(); };
 $("s-auto").onchange = (e) => { draft.auto_quality = e.target.checked; showDraft(); };
 $("s-rearlight").onchange = (e) => { draft.rear_light = e.target.checked; showDraft(); };
+$("s-relay").oninput = (e) => { draft.relay = e.target.value.trim(); showDraft(); };
 for (const cam of ["front", "rear"]) {
   $(`s-br-${cam}`).oninput = (e) => { draft.bitrate_kbps[cam] = Number(e.target.value); showDraft(); };
 }
@@ -439,6 +472,11 @@ $("v-transport").onchange = (e) => {
   saveView();
   useTcp = view.transport === "tcp";
   lossRuns = 0;
+  reconnectVideo();
+};
+$("v-via").onchange = (e) => {
+  view.via = e.target.value; saveView();
+  relayMoved = 0;
   reconnectVideo();
 };
 $("v-lowlat").onchange = (e) => {

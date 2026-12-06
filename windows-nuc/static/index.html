@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Bike Dashboard</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-  <link rel="stylesheet" href="/static/style.css?v=10">
+  <link rel="stylesheet" href="/static/style.css?v=11">
   <link rel="stylesheet" href="/static/tasks.css?v=10">
 </head>
 <body class="layout-side">
@@ -236,6 +236,12 @@
       <p class="hint">On a weak connection, lower bitrate and resolution first: that removes most stutter and delay.
         A full picture more often heals glitches sooner but costs data. Fewer frames per second saves data
         but makes motion less smooth.</p>
+      <div class="row webrtc-only"><label for="s-relay">Relay server</label>
+        <input type="text" id="s-relay" placeholder="none" spellcheck="false" autocomplete="off"
+               aria-describedby="relay-hint"></div>
+      <p class="hint" id="relay-hint">Your relay server's Tailscale address (100.x.y.z - setup-relay.sh prints it) or
+        name, or empty for none. The NUC then uploads each camera once, to the server, and viewers away from the bike watch from
+        there, so more viewers no longer cost the bike more upload. <span id="relay-now"></span></p>
 
       <h3>Picture <span class="dimtag" id="pic-tag">made on the NUC, everyone sees it</span></h3>
       <div class="seg" id="pic-cam">
@@ -316,6 +322,12 @@
         </select></div>
       <p class="hint">On 4G through a Tailscale relay, UDP can lose many packets and the picture freezes or
         smears. TCP sends lost packets again. Automatic switches this browser to TCP when that happens.</p>
+      <div class="row webrtc-only"><label for="v-via">Video from</label>
+        <select id="v-via">
+          <option value="auto">Automatic (the relay server when it has the video)</option>
+          <option value="bike">The bike directly</option>
+          <option value="relay">The relay server only</option>
+        </select></div>
       <div class="row"><label for="v-lowlat">Low-delay playback</label><input type="checkbox" id="v-lowlat"><span></span></div>
       <p class="hint" id="lowlat-hint">Shows frames as soon as they arrive instead of buffering. Works in Chrome
         and Edge; Safari manages its buffer by itself. Can stutter on a bad connection.</p>
@@ -327,7 +339,7 @@
   </aside>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="/static/app.js?v=prediction-live-1"></script>
+  <script src="/static/app.js?v=11"></script>
   <script src="/static/ride-tasks.js?v=10"></script>
   <script src="/static/tasks.js?v=10"></script>
 </body>

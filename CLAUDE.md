@@ -10,6 +10,8 @@
   local network and Tailscale (never port forwarding, never `tailscale funnel`).
 - Never commit `settings.json`, `logs/`, `setup/camera-*.jpg`, MediaMTX binaries or ride recordings
   (`.gitignore` covers them).
+- `relay-server/setup-relay.sh` sets up the video relay server (`docs/RELAY.md`). Keep its `MTX_VERSION` and
+  SHA-256s the same as in the Pi's `install.sh`, and its config keys valid for that MediaMTX version.
 - `archive/` holds old versions for reference only: don't edit them. `hardware/telemetry-hat/` is the HAT.
 - Test without hardware: `cd windows-nuc && python3 server.py --sim --port 8081`.
 - When `static/app.js`, `style.css` or `tasks.*` change, raise the `?v=N` in `static/index.html` (both copies).
