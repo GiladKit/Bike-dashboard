@@ -733,11 +733,12 @@ function renderPredictionTest() {
   const height = media.videoHeight || media.naturalHeight || 900;
   element("prediction-frame").setAttribute("viewBox", `0 0 ${width} ${height}`);
   const scale = 3 / (3 + metres);
-  const farY = 510 + 435 * scale;
+  const imageBottom = 1000;
+  const farY = imageBottom - 435 * (1 - scale);
   const farX = 500 + 285 * scale;
   element("prediction-strip").setAttribute("visibility", metres ? "visible" : "hidden");
-  element("prediction-road").setAttribute("points", `215,945 785,945 ${farX},${farY} ${1000-farX},${farY}`);
-  element("prediction-arrow").setAttribute("d", `M${farX} ${farY} H796 M796 ${farY} V945 m-5 -10 l5 10 5 -10 M791 ${farY+10} l5 -10 5 10`);
+  element("prediction-road").setAttribute("points", `215,${imageBottom} 785,${imageBottom} ${farX},${farY} ${1000-farX},${farY}`);
+  element("prediction-arrow").setAttribute("d", `M${farX} ${farY} H796 M796 ${farY} V${imageBottom} m-5 -10 l5 10 5 -10 M791 ${farY+10} l5 -10 5 10`);
   element("prediction-reading").textContent = delay === null ? "TEST · waiting for video latency"
     : `TEST · ${source === "live" ? "≈ " : ""}${Math.round(delay)} ms · ${metres.toFixed(2)} m`;
 }
