@@ -218,7 +218,7 @@
   const $ = (id) => document.getElementById(id);
   const CAMS = ["front", "rear"];
   const ICON = { bump: "〰️", jolt: "💥", hard_brake: "🛑", emergency_stop: "🚨", stop: "⏸️", fall: "⚠️",
-                 head_check: "👀", eyes_off: "🙈" };
+                 head_check: "👀", eyes_off: "🙈", camera: "📷", power: "⚡" };
   const MINOR = new Set(["stop", "head_check", "bump"]);
   const pad = (n, w = 2) => String(n).padStart(w, "0");
   const clock = (t) => { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };

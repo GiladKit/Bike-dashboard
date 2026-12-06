@@ -181,6 +181,11 @@ async function pollStatus() {
     for (const [name, c] of Object.entries(cams)) {
       const st = s.cameras[name];
       const srcDown = !st || st.frame_age === null || st.frame_age > 3;
+      const ns = c.box.querySelector(".nosignal");
+      if (ns) {          // why there is no picture: the camera on the bike, or the connection to it
+        ns.textContent = srcDown ? `NO SIGNAL · ${name} camera: ${(st && st.hint) || "not found"}`
+                                 : "NO SIGNAL · reconnecting (connection to the bike)";
+      }
       if (c.player) {
         await c.player.check();
         const down = srcDown || !c.player.playing;
@@ -622,7 +627,7 @@ function onHead(m) {
 
 // ============================== EVENTS ==============================
 const ICON = { bump: "〰️", jolt: "💥", hard_brake: "🛑", emergency_stop: "🚨", stop: "⏸️", fall: "⚠️",
-               head_check: "👀", eyes_off: "🙈" };
+               head_check: "👀", eyes_off: "🙈", camera: "📷", power: "⚡" };
 const COLOR = { info: "#4cc9f0", warn: "#d29922", alarm: "#f85149" };
 let soundOn = false, audioCtx = null;
 

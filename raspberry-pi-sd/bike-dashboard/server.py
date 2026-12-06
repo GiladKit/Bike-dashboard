@@ -374,6 +374,116 @@ def lan_addresses() -> list[str]:
 
 
 # ================================ CAMERAS ================================
+STALL_S = 6.0           # a camera that has been sending pictures and stops for this long is stuck: restart it
+FIRST_FRAME_S = 20.0    # a freshly started ffmpeg must deliver its first picture within this time
+FIND_AGAIN_AFTER = 2    # failed starts in a row before looking for the camera under a new USB address
+USB_RESET_AFTER = 4     # failed starts in a row (camera still listed) before restarting its USB device
+
+
+def camera_problem(error: str) -> str:
+    """A short, plain reason why a camera has no picture, from ffmpeg's last error line."""
+    e = (error or "").lower()
+    if "could not enumerate video devices" in e or "none found" in e:
+        return "no camera found on USB at all"
+    if "could not find video device" in e or "no such file or directory" in e or "camera not found" in e:
+        return "disconnected from USB"
+    if "i/o error" in e or "input/output error" in e:
+        return "USB connection dropped"
+    if "could not run graph" in e or "device or resource busy" in e:
+        return "camera not ready, retrying"
+    if e.startswith("no picture"):
+        return "picture froze, restarting"
+    return "restarting" if e else "starting"
+
+
+async def watch_frames(cam, proc, started: float):
+    """Kill a camera's ffmpeg when it hangs. On a half-disconnected camera DirectShow / v4l2 can block
+    forever instead of exiting, and the restart loop only restarts an ffmpeg that has exited."""
+    while proc.returncode is None:
+        await asyncio.sleep(1)
+        now = time.monotonic()
+        if cam.frame_time >= started:
+            if now - cam.frame_time < STALL_S:
+                continue
+            cam.error = f"no picture for {STALL_S:.0f} s (camera stuck)"
+        elif now - started < FIRST_FRAME_S:
+            continue
+        else:
+            cam.error = f"no picture {FIRST_FRAME_S:.0f} s after starting"
+        log.warning("[%s] %s - restarting it", cam.name, cam.error)
+        try:
+            proc.kill()
+        except ProcessLookupError:
+            pass
+        return
+
+
+def is_admin() -> bool:
+    try:
+        if IS_WINDOWS:
+            import ctypes
+            return bool(ctypes.windll.shell32.IsUserAnAdmin())
+        return os.geteuid() == 0
+    except Exception:
+        return False
+
+
+def restart_usb_device(device: str) -> bool:
+    """Windows only, and only when the dashboard runs as administrator: restart the camera's USB device,
+    the same as unplugging and re-plugging it. Clears a camera that Windows still lists but that no longer
+    streams ("Could not run graph", I/O errors), which otherwise needs a reboot."""
+    m = re.search(r"\\\?\\(usb#[^#]+#[^#]+)#\{", device, re.I)
+    if not (IS_WINDOWS and m and is_admin()):
+        return False
+    inst = m.group(1).replace("#", "\\").upper()
+    try:
+        r = subprocess.run(["pnputil", "/restart-device", inst], capture_output=True, text=True,
+                           errors="replace", timeout=30, **CHILD)
+        log.warning("restarted USB device %s: %s", inst, (r.stdout or r.stderr).strip().splitlines()[-1:] or "")
+        return r.returncode == 0
+    except (OSError, subprocess.TimeoutExpired) as e:
+        log.warning("could not restart USB device %s: %s", inst, e)
+        return False
+
+
+async def find_camera_again(app, cam) -> None:
+    """The camera keeps failing to start. If its saved USB address is gone (on Windows a camera that drops
+    off USB often comes back under a new address), take a free camera of the same model instead. If it is
+    still listed but will not stream, restart its USB device (Windows, as administrator)."""
+    vs = app["video_state"]
+    async with vs["find_lock"]:
+        loop = asyncio.get_running_loop()
+        found = await loop.run_in_executor(None, list_cameras)
+        if any(cam.device in (c["id"], c["name"]) for c in found):
+            now = time.monotonic()
+            if cam.fails >= USB_RESET_AFTER and now - vs["usb_reset"].get(cam.name, -1e9) > 300:
+                vs["usb_reset"][cam.name] = now
+                if await loop.run_in_executor(None, restart_usb_device, cam.device):
+                    await camera_event(app, "warn", f"{cam.name.title()} camera: restarted its USB device")
+            return
+        other = "rear" if cam.name == "front" else "front"
+        oc = app["cams"].get(other)
+        other_dev = oc.device if oc else vs["devices"].get(other, "")
+        model = vs["models"].get(cam.device)
+        free = [c for c in found if other_dev not in (c["id"], c["name"])]
+        pool = [c for c in free if model and c["name"] == model] or free
+        if not pool:
+            return                                      # nothing connected to switch to: keep retrying
+        new = pool[0]
+        sure = len(pool) == 1 and any(other_dev in (c["id"], c["name"]) for c in found)
+        log.warning("[%s] camera %s is gone; found it again as %s%s", cam.name, cam.device, new["id"],
+                    "" if sure else " (front and rear may now be swapped)")
+        vs["models"][new["id"]] = new["name"]
+        vs["devices"][cam.name] = cam.device = new["id"]
+        cam.args = cam.build(new["id"])
+        if sure:                                        # unambiguous: remember it for the next start too
+            CFG[f"cam_{cam.name}"] = new["id"]
+            save_settings({f"cam_{cam.name}": new["id"]})
+        else:
+            await camera_event(app, "warn", f"{cam.name.title()} camera reconnected under a new USB address. "
+                                            "If front and rear look swapped, run setup again after the ride")
+
+
 def capture_input(device: str, codec: str = "mjpeg") -> list[str]:
     """ffmpeg input options for one UVC camera, in the camera's own MJPEG or H.264."""
     size, fps = vcfg("video_size"), str(CFG["camera_fps"])
@@ -403,10 +513,14 @@ class Camera:
     """Runs one ffmpeg process and keeps only the LATEST frame.
     Slow viewers skip frames instead of building a queue, so latency never grows."""
 
-    def __init__(self, name: str, ffmpeg_args: list[str], device: str = ""):
+    def __init__(self, name: str, build, device: str = "", app=None):
         self.name = name
-        self.args = ffmpeg_args
+        self.build = build                          # device -> ffmpeg arguments (or a fixed list)
+        self.args = build(device) if callable(build) else build
         self.device = device
+        self.app = app
+        self.last_start = 0.0
+        self.fails = 0                              # failed starts in a row
         self.frame: bytes | None = None
         self.frame_id = 0
         self.frame_time = 0.0
@@ -419,7 +533,10 @@ class Camera:
     async def run(self):
         backoff = 1.0
         while True:
-            started = time.monotonic()
+            if self.fails >= FIND_AGAIN_AFTER and self.app is not None and callable(self.build) \
+                    and not self.app["sim"]:
+                await find_camera_again(self.app, self)
+            started = self.last_start = time.monotonic()
             try:
                 proc = await asyncio.create_subprocess_exec(
                     FFMPEG, *self.args, stdin=asyncio.subprocess.DEVNULL,
@@ -432,15 +549,19 @@ class Camera:
                 continue
             log.info("[%s] capture started", self.name)
             err_task = asyncio.create_task(self._read_stderr(proc))
+            dog = asyncio.create_task(watch_frames(self, proc, started))
             try:
                 await self._read_frames(proc)
             finally:
+                dog.cancel()
                 if proc.returncode is None:
                     proc.kill()
                 await proc.wait()
                 err_task.cancel()
             self.fps = 0.0
-            if time.monotonic() - started > 10:
+            ran = time.monotonic() - started
+            self.fails = 0 if (self.frame_time >= started and ran > 10) else self.fails + 1
+            if ran > 10:
                 backoff = 1.0
             log.warning("[%s] capture stopped (%s) - restarting in %.0fs", self.name, self.error, backoff)
             await asyncio.sleep(backoff)
@@ -573,8 +694,11 @@ def ffmpeg_publish_args(name: str, device: str, sim: bool) -> list[str]:
 class Publisher:
     """One ffmpeg that sends a camera to MediaMTX as H.264. Same status fields as Camera."""
 
-    def __init__(self, name: str, args: list[str], device: str = ""):
-        self.name, self.args, self.device = name, args, device
+    def __init__(self, name: str, build, device: str = "", app=None):
+        self.name, self.build, self.device, self.app = name, build, device, app
+        self.args = build(device) if callable(build) else build
+        self.last_start = 0.0
+        self.fails = 0                          # failed starts in a row
         self.frame = None                       # no JPEG frames in this mode
         self.frame_time = 0.0
         self.fps = 0.0
@@ -585,7 +709,10 @@ class Publisher:
     async def run(self):
         backoff = 1.0
         while True:
-            started = time.monotonic()
+            if self.fails >= FIND_AGAIN_AFTER and self.app is not None and callable(self.build) \
+                    and not self.app["sim"]:
+                await find_camera_again(self.app, self)
+            started = self.last_start = time.monotonic()
             try:
                 proc = await asyncio.create_subprocess_exec(
                     FFMPEG, *self.args, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
@@ -598,15 +725,19 @@ class Publisher:
             log.info("[%s] H.264 publisher started (%s, %s, %s fps, %s kbit/s)", self.name, CFG["encoder"],
                      vcfg("video_size"), vcfg("video_fps"), vcfg("bitrate_kbps").get(self.name))
             err_task = asyncio.create_task(self._read_stderr(proc))
+            dog = asyncio.create_task(watch_frames(self, proc, started))
             try:
                 await self._read_progress(proc)
             finally:
+                dog.cancel()
                 if proc.returncode is None:
                     proc.kill()
                 await proc.wait()
                 err_task.cancel()
             self.fps = 0.0
-            if time.monotonic() - started > 10:
+            ran = time.monotonic() - started
+            self.fails = 0 if (self.frame_time >= started and ran > 10) else self.fails + 1
+            if ran > 10:
                 backoff = 1.0
             log.warning("[%s] publisher stopped (%s) - restarting in %.0fs", self.name, self.error, backoff)
             await asyncio.sleep(backoff)
@@ -1682,6 +1813,61 @@ async def ui_pusher(app: web.Application):
         })
 
 
+async def camera_event(app, level: str, msg: str):
+    """An event in the instructor's list (and the log), with the bike's speed and position at the time."""
+    st, now = app["state"], time.monotonic()
+    gps = st["gps"]
+    fresh = bool(gps) and now - st["gps_t"] < 3 and bool(gps.get("fix"))
+    speed = float(gps.get("speed") or 0.0) if fresh else 0.0
+    kind = "power" if msg.startswith("Raspberry Pi") else "camera"
+    await emit_events(app, [(kind, level, msg)], speed, gps, fresh)
+
+
+def pi_throttled() -> int | None:
+    """The Pi's power and heat flags (vcgencmd get_throttled), or None off a Pi."""
+    try:
+        out = subprocess.run(["vcgencmd", "get_throttled"], capture_output=True, text=True, timeout=3).stdout
+        m = re.search(r"0x([0-9a-fA-F]+)", out)
+        return int(m.group(1), 16) if m else None
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+async def camera_health_task(app: web.Application):
+    """Tell the instructor when a camera loses its picture, why, and when it is back (events in the list,
+    so a drop right after a bump or a jolt points at a loose cable). On a Pi, also low voltage and heat."""
+    health, aq = app["cam_health"], app["auto_quality"]
+    pi_flags, last_pi = 0, 0.0
+    while True:
+        await asyncio.sleep(1)
+        now = time.monotonic()
+        for name, cam in list(app["cams"].items()):
+            h = health.setdefault(name, {"up": False, "since": now, "told": False, "drops": 0, "ever": False})
+            up = bool(cam.frame_time) and now - cam.frame_time < 3
+            if up and not h["up"]:
+                if h["told"]:
+                    await camera_event(app, "info", f"{name.title()} camera: picture back after "
+                                                    f"{now - h['since']:.0f} s")
+                h.update(up=True, since=now, told=False, ever=True)
+            elif not up and h["up"]:
+                h.update(up=False, since=cam.frame_time or now, told=False)     # from the last picture
+            elif not up and h["ever"] and not h["told"] and now - aq.get("changed", 0) > 15 \
+                    and now - h["since"] > 1:
+                h["drops"] += 1
+                h["told"] = True
+                await camera_event(app, "warn", f"{name.title()} camera: no picture ({camera_problem(cam.error)})")
+        if IS_PI and now - last_pi > 10:
+            last_pi = now
+            flags = await asyncio.get_running_loop().run_in_executor(None, pi_throttled)
+            if flags is not None:
+                if flags & 0x1 and not pi_flags & 0x1:
+                    await camera_event(app, "alarm", "Raspberry Pi: supply voltage too low. Cameras and USB "
+                                                     "devices drop out like this: use a stronger power supply")
+                if flags & 0xC and not pi_flags & 0xC:
+                    await camera_event(app, "warn", "Raspberry Pi: too hot, slowing down. Give it air or a fan")
+                pi_flags = flags
+
+
 # ================================ HTTP HANDLERS ================================
 async def index(request):
     return web.FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
@@ -1749,7 +1935,10 @@ async def api_status(request):
         "cameras": {n: {"fps": round(c.fps, 1), "viewers": c.viewers,
                         "frame_age": round(now - c.frame_time, 2) if c.frame_time else None,
                         "frame_kb": round(len(c.frame) / 1024) if c.frame else None,
-                        "device": c.device, "error": c.error} for n, c in app["cams"].items()},
+                        "device": c.device, "error": c.error,
+                        "drops": app["cam_health"].get(n, {}).get("drops", 0),
+                        "hint": camera_problem(c.error) if not c.frame_time or now - c.frame_time > 3 else ""}
+                    for n, c in app["cams"].items()},
         "video": {"mode": CFG["video_mode"], "encoder": CFG["encoder"] if CFG["video_mode"] == "webrtc" else None,
                   "size": vcfg("video_size"), "fps": vcfg("video_fps"), "rotate_180": CFG["rotate_180"],
                   "auto": auto_status(app),
@@ -1781,10 +1970,10 @@ def start_video(app: web.Application):
             app["cams"][name] = cam
             continue
         if webrtc:
-            args = ffmpeg_publish_args(name, dev, app["sim"])
+            build = lambda d, n=name: ffmpeg_publish_args(n, d, app["sim"])
         else:
-            args = ffmpeg_test_args() if app["sim"] else ffmpeg_camera_args(dev)
-        cam = Kind(name, args, dev)
+            build = (lambda d: ffmpeg_test_args()) if app["sim"] else ffmpeg_camera_args
+        cam = Kind(name, build, dev, app)
         app["cams"][name] = cam
         vs["tasks"][name] = asyncio.create_task(cam.run())
 
@@ -1996,8 +2185,9 @@ async def auto_quality_task(app: web.Application):
         for _t, cams, _vis in settled:
             for name, r in cams.items():
                 cam = app["cams"].get(name)
-                if cam is None or not cam.frame_time or now - cam.frame_time > 3:
-                    continue                                    # the camera itself is down: not the network
+                if cam is None or not cam.frame_time or now - cam.frame_time > 3 \
+                        or now - getattr(cam, "last_start", 0.0) < 20:
+                    continue                    # the camera itself is down or just restarted: not the network
                 playing, lost, fps = bool(r.get("playing")), float(r.get("lost_pct") or 0), float(r.get("fps") or 0)
                 tcp = r.get("transport") == "tcp"
                 if not playing:
@@ -2075,6 +2265,7 @@ async def start_background(app: web.Application):
         log.error("ffmpeg not found - install it with:  %s", INSTALL_HINT)
     else:
         found = [] if app["sim"] else list_cameras()
+        app["video_state"]["models"].update({c["id"]: c["name"] for c in found})
         chosen = {"front": CFG["cam_front"], "rear": CFG["cam_rear"]}
         spare = [c["id"] for c in found if c["id"] not in chosen.values() and c["name"] not in chosen.values()]
         present = [c["id"] for c in found] + [c["name"] for c in found]
@@ -2105,6 +2296,7 @@ async def start_background(app: web.Application):
     app["tasks"].append(asyncio.create_task(telemetry_consumer(app)))
     app["tasks"].append(asyncio.create_task(ui_pusher(app)))
     app["tasks"].append(asyncio.create_task(auto_quality_task(app)))
+    app["tasks"].append(asyncio.create_task(camera_health_task(app)))
     if app["sim"]:
         app["tasks"].append(asyncio.create_task(simulate_head(app)))
     else:
@@ -2137,7 +2329,9 @@ def build_app(sim: bool, port: int) -> web.Application:
     app["head_status"] = {"state": "starting", "name": None, "address": None}
     app["auto_quality"] = {"step": 0, "reason": "", "changed": 0.0, "up_wait": 60, "viewers": 0, "last_up": -1e9}
     app["viewer_reports"] = {}
-    app["video_state"] = {"mediamtx": None, "tasks": {}, "devices": {}, "lock": asyncio.Lock()}
+    app["video_state"] = {"mediamtx": None, "tasks": {}, "devices": {}, "lock": asyncio.Lock(),
+                          "find_lock": asyncio.Lock(), "models": {}, "usb_reset": {}}
+    app["cam_health"] = {}
     app["stop"] = threading.Event()
     app.router.add_get("/", index)
     app.router.add_get("/stream/{name}", mjpeg_stream)

@@ -67,7 +67,7 @@ body.layout-equal main { grid-template-columns: repeat(6, minmax(0, 1fr));
 .cam figcaption label { font-weight: 400; cursor: pointer; }
 .cam .swap { padding: 0 6px; font-size: 12px; line-height: 16px; background: rgba(33, 38, 45, .85); }
 .nosignal { position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
-  color: var(--dim); font-weight: 600; letter-spacing: 2px; background: #000; }
+  color: var(--dim); font-weight: 600; letter-spacing: 1px; background: #000; text-align: center; padding: 0 12px; }
 .cam.offline .nosignal { display: flex; }
 
 /* ============================== PANELS ============================== */
