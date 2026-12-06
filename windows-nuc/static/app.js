@@ -100,7 +100,7 @@ class WhepPlayer {
     });
     const now = performance.now();
     if (this.lastT) this.kbps = ((bytes - this.lastBytes) * 8) / (now - this.lastT);   // bit/ms = kbit/s
-    if (jbCount > this.lastJbCount) this.buffer = ((jbDelay - this.lastJbDelay) / (jbCount - this.lastJbCount)) * 1000;
+    this.buffer = jbCount > this.lastJbCount ? ((jbDelay - this.lastJbDelay) / (jbCount - this.lastJbCount)) * 1000 : null;
     const dRecv = recv - this.lastRecv, dLost = Math.max(0, lost - this.lastLost);
     this.lostPct = dRecv + dLost > 0 ? (100 * dLost) / (dRecv + dLost) : 0;     // packets lost in the last 2 s
     this.lastRecv = recv; this.lastLost = lost;
@@ -227,7 +227,8 @@ async function pollStatus() {
     autoTransport(s);
     renderLive();
     reportToNuc();
-  } catch { /* server down; websocket pill shows that */ }
+  } catch { delete live.front; }
+  renderPredictionTest();
 }
 
 // "auto" transport: after 3 checks in a row (6 s) with packet loss, or with the NUC sending but nothing
@@ -720,8 +721,11 @@ connect();
 // Illustrative ground perspective. Distance is measured forward from the fixed near edge.
 function renderPredictionTest() {
   const element = id => document.getElementById(id);
-  const speed = Number(element("prediction-speed").value);
-  const delay = Number(element("prediction-delay").value);
+  const speed = Math.min(300, Math.max(0, Number(element("prediction-speed").value)));
+  const source = element("prediction-delay").value;
+  const front = live.front;
+  const ready = front?.fps > 0 && Number.isFinite(front.rtt) && Number.isFinite(front.buffer);
+  const delay = source === "live" ? (ready ? 100 + front.rtt / 2 + front.buffer : null) : Number(source);
   const metres = speed / 3.6 * delay / 1000;
   element("prediction-preview").hidden = !element("prediction-enabled").checked;
   const media = element("vid-front").hidden ? element("cam-front") : element("vid-front");
@@ -734,12 +738,11 @@ function renderPredictionTest() {
   element("prediction-strip").setAttribute("visibility", metres ? "visible" : "hidden");
   element("prediction-road").setAttribute("points", `215,945 785,945 ${farX},${farY} ${1000-farX},${farY}`);
   element("prediction-arrow").setAttribute("d", `M${farX} ${farY} H796 M796 ${farY} V945 m-5 -10 l5 10 5 -10 M791 ${farY+10} l5 -10 5 10`);
-  element("prediction-needle").setAttribute("transform", `rotate(${-120 + speed / 60 * 240})`);
-  element("prediction-dial-speed").textContent = speed;
-  element("prediction-reading").textContent = `TEST · ${speed} km/h · ${delay} ms · ${metres.toFixed(2)} m`;
+  element("prediction-reading").textContent = delay === null ? "TEST · waiting for video latency"
+    : `TEST · ${source === "live" ? "≈ " : ""}${Math.round(delay)} ms · ${metres.toFixed(2)} m`;
 }
 for (const id of ["prediction-enabled", "prediction-speed", "prediction-delay"]) {
-  document.getElementById(id).addEventListener("change", renderPredictionTest);
+  document.getElementById(id).addEventListener("input", renderPredictionTest);
 }
 renderPredictionTest();
 $("vid-front").addEventListener("resize", renderPredictionTest);
