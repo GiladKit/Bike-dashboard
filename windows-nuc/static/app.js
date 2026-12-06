@@ -717,17 +717,30 @@ function connect() {
   };
 }
 connect();
-// Local validation overlay uses a linear ruler, independent of camera calibration and telemetry.
+// Illustrative ground perspective. Distance is measured forward from the fixed near edge.
 function renderPredictionTest() {
   const element = id => document.getElementById(id);
   const speed = Number(element("prediction-speed").value);
   const delay = Number(element("prediction-delay").value);
   const metres = speed / 3.6 * delay / 1000;
   element("prediction-preview").hidden = !element("prediction-enabled").checked;
-  element("prediction-line").setAttribute("y2", 160 - 48 * metres);
+  const media = element("vid-front").hidden ? element("cam-front") : element("vid-front");
+  const width = media.videoWidth || media.naturalWidth || 1600;
+  const height = media.videoHeight || media.naturalHeight || 900;
+  element("prediction-frame").setAttribute("viewBox", `0 0 ${width} ${height}`);
+  const scale = 3 / (3 + metres);
+  const farY = 510 + 435 * scale;
+  const farX = 500 + 285 * scale;
+  element("prediction-strip").setAttribute("visibility", metres ? "visible" : "hidden");
+  element("prediction-road").setAttribute("points", `215,945 785,945 ${farX},${farY} ${1000-farX},${farY}`);
+  element("prediction-arrow").setAttribute("d", `M${farX} ${farY} H796 M796 ${farY} V945 m-5 -10 l5 10 5 -10 M791 ${farY+10} l5 -10 5 10`);
+  element("prediction-needle").setAttribute("transform", `rotate(${-120 + speed / 60 * 240})`);
+  element("prediction-dial-speed").textContent = speed;
   element("prediction-reading").textContent = `TEST · ${speed} km/h · ${delay} ms · ${metres.toFixed(2)} m`;
 }
 for (const id of ["prediction-enabled", "prediction-speed", "prediction-delay"]) {
   document.getElementById(id).addEventListener("change", renderPredictionTest);
 }
 renderPredictionTest();
+$("vid-front").addEventListener("resize", renderPredictionTest);
+$("cam-front").addEventListener("load", renderPredictionTest);
