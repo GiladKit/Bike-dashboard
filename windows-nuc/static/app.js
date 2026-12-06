@@ -717,24 +717,7 @@ function connect() {
   };
 }
 connect();
-const roadBox = $("box-front"), roadSvg = $("road-overlay");
-let marks = [], roadError = "", calibration = null;
-try { calibration = JSON.parse(localStorage.getItem("front-road-calibration")); } catch {}
-
-// Along a straight ground line, pinhole projection has the form t(d) = d*(1+k)/(1+k*d).
-// The midpoint fixes k while the 0 m and 1 m marks define the image line.
-function roadModel([base, half, one]) {
-  const dx = one.x - base.x, dy = one.y - base.y, length = dx*dx + dy*dy;
-  const fraction = ((half.x-base.x)*dx + (half.y-base.y)*dy) / length;
-  const offset = Math.abs((half.x-base.x)*dy - (half.y-base.y)*dx) / length;
-  if (length < 0.0004 || !(fraction >= 0.5 && fraction < 0.97) || offset > 0.08) return null;
-  const k = (2*fraction - 1)/(1-fraction);
-  return metres => {
-    const t = metres*(1+k)/(1+k*metres);
-    return { x: base.x + t*dx, y: base.y + t*dy };
-  };
-}
-
+// Local validation overlay uses a linear ruler, independent of camera calibration and telemetry.
 function renderPredictionTest() {
   const element = id => document.getElementById(id);
   const speed = Number(element("prediction-speed").value);
@@ -743,58 +726,8 @@ function renderPredictionTest() {
   element("prediction-preview").hidden = !element("prediction-enabled").checked;
   element("prediction-line").setAttribute("y2", 160 - 48 * metres);
   element("prediction-reading").textContent = `TEST · ${speed} km/h · ${delay} ms · ${metres.toFixed(2)} m`;
-  const road = $("prediction-enabled").checked && $("prediction-view").value === "road";
-  $("prediction-preview").classList.toggle("road-mode", road);
-  $("road-controls").hidden = !road;
-  roadSvg.style.display = "none";
-  $("road-track").setAttribute("d", "");
-  if (!road) { roadCalibrating = false; marks = []; roadError = ""; return; }
-  const video = $("vid-front"), media = video.hidden ? $("cam-front") : video;
-  const w = media.videoWidth || media.naturalWidth, h = media.videoHeight || media.naturalHeight;
-  if (!w || !h || roadBox.classList.contains("offline")) {
-    $("road-step").textContent = "Waiting for front camera";
-    return;
-  }
-  const scale = Math.min(roadBox.clientWidth/w, roadBox.clientHeight/h);
-  const width = w*scale, height = h*scale;
-  Object.assign(roadSvg.style, { display: "block", width: width+"px", height: height+"px",
-    left: (roadBox.clientWidth-width)/2+"px", top: (roadBox.clientHeight-height)/2+"px" });
-  roadSvg.classList.toggle("calibrating", roadCalibrating);
-  $("road-calibrate").textContent = roadCalibrating ? "Cancel" : "Calibrate road";
-  $("road-step").textContent = roadCalibrating ? roadError + "Click " + ["0 m (base)", "0.5 m", "1 m"][marks.length] : "";
-  if (roadCalibrating || calibration?.points?.length !== 3 || !metres ||
-      Math.abs(calibration.aspect - w/h) > 0.01 || calibration.rotated !== media.classList.contains("rot180")) return;
-  const project = roadModel(calibration.points);
-  if (!project) return;
-  const a = calibration.points[0], b = project(metres);
-  const x = b.x*width, y = b.y*height, dx = x-a.x*width, dy = y-a.y*height;
-  const len = Math.hypot(dx, dy), cap = Math.min(12,width*0.015);
-  $("road-track").setAttribute("d", `M${a.x*width} ${a.y*height}L${x} ${y} M${x-dy/len*cap} ${y+dx/len*cap}l${2*dy/len*cap} ${-2*dx/len*cap}`);
 }
-let roadCalibrating = false;
-$("road-calibrate").onclick = () => {
-  roadCalibrating = !roadCalibrating; marks = []; roadError = ""; renderPredictionTest();
-};
-roadSvg.addEventListener("click", e => {
-  if (!roadCalibrating) return;
-  const r = roadSvg.getBoundingClientRect();
-  marks.push({x:(e.clientX-r.left)/r.width, y:(e.clientY-r.top)/r.height});
-  if (marks.length === 3) {
-    if (roadModel(marks)) {
-      const media = $("vid-front").hidden ? $("cam-front") : $("vid-front");
-      calibration = {points:marks, aspect:r.width/r.height, rotated:media.classList.contains("rot180")};
-      try {localStorage.setItem("front-road-calibration",JSON.stringify(calibration));} catch {}
-      roadCalibrating = false;
-    } else {roadError = "Check marker spacing and order. "; }
-    marks = [];
-  }
-  renderPredictionTest();
-});
-new ResizeObserver(renderPredictionTest).observe(roadBox);
-new MutationObserver(renderPredictionTest).observe(roadBox,{attributes:true,attributeFilter:["class"]});
-$("vid-front").addEventListener("resize",renderPredictionTest);
-$("cam-front").addEventListener("load",renderPredictionTest);
-for (const id of ["prediction-enabled", "prediction-speed", "prediction-delay", "prediction-view"]) {
+for (const id of ["prediction-enabled", "prediction-speed", "prediction-delay"]) {
   document.getElementById(id).addEventListener("change", renderPredictionTest);
 }
 renderPredictionTest();
