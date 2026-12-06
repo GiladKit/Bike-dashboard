@@ -35,6 +35,14 @@
         <video id="vid-front" muted autoplay playsinline hidden></video>
         <figcaption>FRONT <button class="swap" title="Swap the big and small picture">⇄</button></figcaption>
         <div class="nosignal">NO SIGNAL</div>
+        <div id="prediction-preview" hidden>
+          <svg viewBox="0 0 160 180" aria-label="Simulated distance on a linear test scale">
+            <path d="M80 160v-144 M72 160h16 M72 112h16 M72 64h16 M72 16h16" fill="none" stroke="white"/>
+            <g fill="white" font-size="12"><text x="94" y="164">0 m</text><text x="94" y="116">1 m</text><text x="94" y="68">2 m</text><text x="94" y="20">3 m</text></g>
+            <line id="prediction-line" x1="80" x2="80" y1="160" y2="160" stroke="#44e7fc" stroke-width="6"/>
+          </svg>
+          <output id="prediction-reading"></output>
+        </div>
       </figure>
       <figure class="cam" id="box-rear">
         <img id="cam-rear" alt="rear camera">
@@ -285,6 +293,11 @@
       <p class="hint" id="head-msg"></p>
 
       <h3>This screen only</h3>
+      <label><input id="prediction-enabled" type="checkbox"> Predictive display test</label>
+      <div class="row"><label for="prediction-speed">Simulated speed</label>
+        <select id="prediction-speed"><option value="0">0 km/h</option><option value="18">18 km/h</option><option value="36" selected>36 km/h</option></select></div>
+      <div class="row"><label for="prediction-delay">Fixed latency</label>
+        <select id="prediction-delay"><option value="100">100 ms</option><option value="200" selected>200 ms</option><option value="300">300 ms</option></select></div>
       <div class="row"><label for="v-layout">Layout</label>
         <select id="v-layout">
           <option value="side">Big front, small rear beside it</option>

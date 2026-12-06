@@ -717,3 +717,17 @@ function connect() {
   };
 }
 connect();
+// Local validation overlay uses a linear ruler, independent of camera calibration and telemetry.
+function renderPredictionTest() {
+  const element = id => document.getElementById(id);
+  const speed = Number(element("prediction-speed").value);
+  const delay = Number(element("prediction-delay").value);
+  const metres = speed / 3.6 * delay / 1000;
+  element("prediction-preview").hidden = !element("prediction-enabled").checked;
+  element("prediction-line").setAttribute("y2", 160 - 48 * metres);
+  element("prediction-reading").textContent = `TEST · ${speed} km/h · ${delay} ms · ${metres.toFixed(2)} m`;
+}
+for (const id of ["prediction-enabled", "prediction-speed", "prediction-delay"]) {
+  document.getElementById(id).addEventListener("change", renderPredictionTest);
+}
+renderPredictionTest();
