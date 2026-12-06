@@ -43,6 +43,8 @@
           </svg>
           <output id="prediction-reading"></output>
         </div>
+        <svg id="road-overlay" aria-label="Predicted travel on the road"><path id="road-track"/></svg>
+        <div id="road-controls" hidden><button id="road-calibrate">Calibrate road</button> <span id="road-step" role="status"></span></div>
       </figure>
       <figure class="cam" id="box-rear">
         <img id="cam-rear" alt="rear camera">
@@ -294,6 +296,7 @@
 
       <h3>This screen only</h3>
       <label><input id="prediction-enabled" type="checkbox"> Predictive display test</label>
+      <div class="row"><label for="prediction-view">Display</label><select id="prediction-view"><option value="ruler">Test ruler</option><option value="road">Road projection</option></select></div>
       <div class="row"><label for="prediction-speed">Simulated speed</label>
         <select id="prediction-speed"><option value="0">0 km/h</option><option value="18">18 km/h</option><option value="36" selected>36 km/h</option></select></div>
       <div class="row"><label for="prediction-delay">Fixed latency</label>

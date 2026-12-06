@@ -72,6 +72,12 @@ body.layout-equal main { grid-template-columns: repeat(6, minmax(0, 1fr));
 #prediction-preview { position: absolute; bottom: 4%; left: 50%; transform: translateX(-50%);
   z-index: 1; display: grid; justify-items: center; pointer-events: none; color: white; }
 #prediction-preview[hidden] { display: none; }
+#road-overlay { position: absolute; pointer-events: none; overflow: hidden; }
+#road-overlay.calibrating { pointer-events: auto; cursor: crosshair; }
+#road-track { fill: none; stroke: #44e7fc; stroke-width: 4; opacity: .85; filter: drop-shadow(0 1px 2px black); }
+#road-controls { position: absolute; z-index: 3; top: 32px; left: 8px; right: 8px; width: fit-content;
+  background: #101419df; padding: 4px; border-radius: 4px; font-size: 12px; }
+#prediction-preview.road-mode svg { display: none; }
 #prediction-preview svg { height: clamp(56px, 16vh, 160px); background: #080c10aa; border-radius: 5px; }
 #prediction-reading { background: #101419; padding: 2px 5px; font-size: 11px; white-space: nowrap; }
 
