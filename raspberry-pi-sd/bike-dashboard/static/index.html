@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Bike Dashboard</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-  <link rel="stylesheet" href="/static/style.css?v=9">
-  <link rel="stylesheet" href="/static/tasks.css?v=9">
+  <link rel="stylesheet" href="/static/style.css?v=10">
+  <link rel="stylesheet" href="/static/tasks.css?v=10">
 </head>
 <body class="layout-side">
   <div id="alarm-overlay"></div>
@@ -20,6 +20,7 @@
       <span class="pill" id="pill-imu">IMU</span>
       <span class="pill" id="pill-head">HEAD</span>
       <span class="pill" id="pill-gps">GPS</span>
+      <span class="pill" id="pill-net" title="The bike's internet link">4G</span>
       <span class="pill rec" id="pill-rec" hidden>REC</span>
       <button id="btn-tasks" title="Ride tasks: checklist, recording and review (T)" aria-controls="tasks">📋 Ride tasks</button>
       <button id="btn-sound" title="Alarm sound">🔇</button>
@@ -214,6 +215,8 @@
         </select></div>
       <div class="row webrtc-only"><label for="s-auto">Adapt to the connection</label>
         <input type="checkbox" id="s-auto"><span></span></div>
+      <div class="row webrtc-only"><label for="s-rearlight">Rear camera small (360p, 15 fps)</label>
+        <input type="checkbox" id="s-rearlight"><span></span></div>
       <p class="hint" id="auto-now">Automatic quality: checking…</p>
       <p class="hint">With "Adapt to the connection" on, the NUC lowers resolution, bitrate and frame rate by itself
         when a viewer's video stops arriving or loses packets (weak 4G, a slow relay, several viewers), and goes
@@ -307,8 +310,8 @@
   </aside>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="/static/app.js?v=9"></script>
-  <script src="/static/ride-tasks.js?v=9"></script>
-  <script src="/static/tasks.js?v=9"></script>
+  <script src="/static/app.js?v=10"></script>
+  <script src="/static/ride-tasks.js?v=10"></script>
+  <script src="/static/tasks.js?v=10"></script>
 </body>
 </html>

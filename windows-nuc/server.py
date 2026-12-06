@@ -91,6 +91,12 @@ DEFAULTS = {
     # webrtc: lower resolution / bitrate / frame rate by itself when a viewer's video stops arriving or loses
     # packets (weak 4G, a slow relay, several viewers), and go back up when the connection is good again
     "auto_quality": True,
+    # webrtc: send the rear camera as a small picture (360 lines, 15 fps, at most 600 kbit/s), so most of the
+    # 4G upload goes to the front camera. False: the rear gets the same size and frame rate as the front.
+    "rear_light": True,
+    # The 4G modem's web page, read for the signal strength: "auto" (a ZTE modem at its usual address),
+    # an address like "http://192.168.0.1", or "off"
+    "modem_url": "auto",
     "rotate_180": [],           # cameras mounted upside down, e.g. ["rear"]; turned in the browser
     # Motion sensor (WitMotion HWT901B) mounting: where the X and Z arrows printed on it point on the bike
     "imu_x": "forward",         # forward / backward / left / right / up / down
@@ -644,11 +650,31 @@ def grab_frame(device: str, skip: int = 45, timeout: float = 10.0) -> bytes | No
 
 
 # ================================ WEBRTC MODE: H.264 -> MediaMTX ================================
+REAR_LIGHT = {"height": 360, "fps": 15, "kbps": 600}
+
+
+def rear_light(name: str) -> bool:
+    return name == "rear" and bool(CFG.get("rear_light")) and CFG["video_mode"] == "webrtc"
+
+
+def cam_fps(name: str) -> int:
+    """The frame rate this camera is sent at (the rear camera is slower in light mode)."""
+    fps = vcfg("video_fps")
+    return min(fps, REAR_LIGHT["fps"]) if rear_light(name) else fps
+
+
+def cam_kbps(name: str) -> int:
+    kbps = vcfg("bitrate_kbps").get(name, 2000)
+    return min(kbps, REAR_LIGHT["kbps"]) if rear_light(name) else kbps
+
+
 def video_filters(name: str) -> list[str]:
-    """Frame rate and picture adjustments, done on the NUC before encoding (so every viewer gets them)."""
+    """Frame rate, size and picture adjustments, done on the NUC before encoding (so every viewer gets them)."""
     f = []
-    if vcfg("video_fps") < CFG["camera_fps"]:
-        f.append(f"fps={vcfg('video_fps')}")
+    if cam_fps(name) < CFG["camera_fps"]:
+        f.append(f"fps={cam_fps(name)}")
+    if rear_light(name) and int(vcfg("video_size").split("x")[1]) > REAR_LIGHT["height"]:
+        f.append(f"scale=-2:{REAR_LIGHT['height']}")
     p = CFG["picture"].get(name, PIC_DEFAULT)
     eq = [f"{k}={p[k]:g}" for k in ("brightness", "contrast", "saturation", "gamma") if p[k] != PIC_DEFAULT[k]]
     if eq:
@@ -659,8 +685,8 @@ def video_filters(name: str) -> list[str]:
 
 
 def encoder_args(name: str) -> list[str]:
-    fps = vcfg("video_fps")
-    kbps = vcfg("bitrate_kbps").get(name, 2000)
+    fps = cam_fps(name)
+    kbps = cam_kbps(name)
     gop = max(1, round(fps * CFG["keyframe_s"]))
     qsv_preset, x264_preset = QUALITY_PRESETS[CFG["quality"]]
     # bufsize = 1/4 s: keyframes stay small, so they do not arrive as one big burst that a 4G link or a
@@ -1819,7 +1845,7 @@ async def camera_event(app, level: str, msg: str):
     gps = st["gps"]
     fresh = bool(gps) and now - st["gps_t"] < 3 and bool(gps.get("fix"))
     speed = float(gps.get("speed") or 0.0) if fresh else 0.0
-    kind = "power" if msg.startswith("Raspberry Pi") else "camera"
+    kind = "power" if msg.startswith("Raspberry Pi") else "network" if msg.startswith("Network") else "camera"
     await emit_events(app, [(kind, level, msg)], speed, gps, fresh)
 
 
@@ -1866,6 +1892,165 @@ async def camera_health_task(app: web.Application):
                 if flags & 0xC and not pi_flags & 0xC:
                     await camera_event(app, "warn", "Raspberry Pi: too hot, slowing down. Give it air or a fan")
                 pi_flags = flags
+
+
+# ================================ NETWORK: THE 4G LINK ================================
+# Every 2 s: the modem's signal (ZTE web page), the internet round trip, and every 15 s how each viewer reaches
+# the bike over Tailscale (direct, your own peer relay, or Tailscale's shared relay). Shown as the "4G" pill,
+# written to logs/net-YYYYMMDD.csv with the GPS position (a coverage map of your routes), turned into events,
+# and used by automatic quality to step down before the picture freezes.
+ZTE_FIELDS = ("network_type,signalbar,lte_rsrp,lte_rsrq,lte_snr,lte_rssi,rssi,wan_active_band,"
+              "network_provider,ppp_status")
+
+
+def _num(v):
+    try:
+        return float(v) if str(v).strip() not in ("", "--") else None
+    except (TypeError, ValueError):
+        return None
+
+
+async def read_zte(http, base: str) -> dict | None:
+    """Signal from a ZTE USB/Wi-Fi modem's web page (no login needed on most models), or None."""
+    params = {"isTest": "false", "cmd": ZTE_FIELDS, "multi_data": "1", "_": str(int(time.time() * 1000))}
+    try:
+        async with http.get(f"{base}/goform/goform_get_cmd_process", params=params,
+                            headers={"Referer": f"{base}/index.html"}) as r:
+            d = await r.json(content_type=None)
+    except Exception:
+        return None
+    if not isinstance(d, dict) or not any(d.get(k) for k in ("network_type", "lte_rsrp", "signalbar", "rssi")):
+        return None
+    return {"type": d.get("network_type") or None, "bars": _num(d.get("signalbar")),
+            "rsrp": _num(d.get("lte_rsrp")), "rsrq": _num(d.get("lte_rsrq")), "sinr": _num(d.get("lte_snr")),
+            "rssi": _num(d.get("lte_rssi")) or _num(d.get("rssi")), "band": d.get("wan_active_band") or None,
+            "operator": d.get("network_provider") or None, "state": d.get("ppp_status") or None}
+
+
+async def internet_rtt() -> int | None:
+    """Round trip to the internet in ms (a TCP connection to two well-known servers), or None if unreachable."""
+    for host, port in (("1.1.1.1", 443), ("8.8.8.8", 443)):
+        t0 = time.monotonic()
+        try:
+            _r, w = await asyncio.wait_for(asyncio.open_connection(host, port), 2.0)
+            w.close()
+            return round((time.monotonic() - t0) * 1000)
+        except (OSError, asyncio.TimeoutError):
+            continue
+    return None
+
+
+def tailscale_paths() -> list[dict] | None:
+    """How each Tailscale device that is exchanging traffic with us right now is connected."""
+    exe = shutil.which("tailscale")
+    if not exe and IS_WINDOWS and Path(r"C:\Program Files\Tailscale\tailscale.exe").exists():
+        exe = r"C:\Program Files\Tailscale\tailscale.exe"
+    if not exe:
+        return None
+    try:
+        out = subprocess.run([exe, "status", "--json"], capture_output=True, text=True, errors="replace",
+                             timeout=5, **CHILD).stdout
+        st = json.loads(out)
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return None
+    paths = []
+    for p in (st.get("Peer") or {}).values():
+        if not (p.get("Online") and p.get("Active")):
+            continue
+        name = p.get("HostName") or (p.get("DNSName") or "?").split(".")[0]
+        if p.get("CurAddr"):
+            how = "direct"
+        elif any(v for k, v in p.items() if "peerrelay" in k.lower()):
+            how = "peer relay"
+        else:
+            how = f"Tailscale relay ({p.get('Relay') or '?'})"
+        paths.append({"name": name, "path": how})
+    return paths
+
+
+def link_grade(modem: dict | None, rtt: int | None) -> tuple[str, str]:
+    """good / fair / poor / down, and why (RSRP: signal power, SINR: signal over noise, both from the modem)."""
+    if rtt is None:
+        return "down", "no internet"
+    rsrp, sinr = (modem or {}).get("rsrp"), (modem or {}).get("sinr")
+    why = ", ".join(x for x in (f"RSRP {rsrp:.0f} dBm" if rsrp is not None else "",
+                                f"SINR {sinr:.0f} dB" if sinr is not None else "", f"{rtt} ms") if x)
+    if (rsrp is not None and rsrp < -105) or (sinr is not None and sinr < 0) or rtt > 300:
+        return "poor", why
+    if (rsrp is not None and rsrp < -95) or (sinr is not None and sinr < 10) or rtt > 150:
+        return "fair", why
+    return "good", why
+
+
+def log_net(row: list):
+    try:
+        LOG_DIR.mkdir(exist_ok=True)
+        path = LOG_DIR / f"net-{time.strftime('%Y%m%d')}.csv"
+        new = not path.exists()
+        with open(path, "a", encoding="utf-8") as f:
+            if new:
+                f.write("time,lat,lon,speed_kmh,type,band,rsrp_dbm,rsrq_db,sinr_db,rtt_ms,grade,viewers\n")
+            f.write(",".join("" if v is None else str(v).replace(",", ";") for v in row) + "\n")
+    except OSError as err:
+        log.warning("net log: %s", err)
+
+
+async def network_task(app: web.Application):
+    import aiohttp
+    net = app["net"]
+    url = str(CFG.get("modem_url") or "auto")
+    bases = [] if url == "off" else ["http://192.168.0.1"] if url == "auto" else [url.rstrip("/")]
+    modem_base, modem_retry = None, 0.0
+    down_since, last_paths, told_relay = None, 0.0, {}
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=1.5)) as http:
+        while True:
+            now = time.monotonic()
+            modem = None
+            if modem_base:
+                modem = await read_zte(http, modem_base)
+                if modem is None:
+                    modem_base, modem_retry = None, now + 30
+            elif bases and now >= modem_retry:
+                for b in bases:
+                    modem = await read_zte(http, b)
+                    if modem:
+                        modem_base = b
+                        log.info("4G modem found at %s (%s)", b, modem.get("type"))
+                        break
+                else:
+                    modem_retry = now + 60                 # no ZTE modem answering: look again in a minute
+            rtt = await internet_rtt()
+            grade, why = link_grade(modem, rtt)
+            if now - last_paths > 15:
+                last_paths = now
+                paths = await asyncio.get_running_loop().run_in_executor(None, tailscale_paths)
+                if paths is not None:
+                    net["viewers"] = paths
+                    for p in paths:
+                        if p["path"].startswith("Tailscale relay") and now - told_relay.get(p["name"], -1e9) > 600:
+                            told_relay[p["name"]] = now
+                            await camera_event(app, "warn", f"Network: {p['name']} gets the video through "
+                                               "Tailscale's shared relay, which drops packets on 4G. "
+                                               "A peer relay fixes it (docs/CONNECTIVITY.md)")
+            net.update(modem=modem, rtt_ms=rtt, grade=grade, why=why, t=time.time())
+            if grade == "down":
+                if down_since is None:
+                    down_since = now
+                elif not net.get("told_down") and now - down_since > 5:
+                    net["told_down"] = True
+                    await camera_event(app, "warn", "Network: the bike has no internet connection")
+            else:
+                if net.get("told_down"):
+                    await camera_event(app, "info", f"Network: internet back after {now - down_since:.0f} s")
+                down_since, net["told_down"] = None, False
+            net["poor_since"] = (net.get("poor_since") or now) if grade == "poor" else None
+            st = app["state"]
+            gps = st["gps"] if st["gps"] and now - st["gps_t"] < 3 and st["gps"].get("fix") else {}
+            m = modem or {}
+            log_net([time.strftime("%H:%M:%S"), gps.get("lat"), gps.get("lon"), gps.get("speed"), m.get("type"),
+                     m.get("band"), m.get("rsrp"), m.get("rsrq"), m.get("sinr"), rtt, grade,
+                     " ".join(f"{p['name']}={p['path']}" for p in net.get("viewers") or [])])
+            await asyncio.sleep(max(0.2, 2 - (time.monotonic() - now)))
 
 
 # ================================ HTTP HANDLERS ================================
@@ -1949,7 +2134,7 @@ async def api_status(request):
         "serial": app["serial_status"], "packets": st["packets"], "gps_source": st.get("gps_src"),
         "imu_age": round(now - st["imu_t"], 2) if st["imu"] else None,
         "gps_age": round(now - st["gps_t"], 2) if st["gps"] else None,
-        "clients": len(app["clients"]), "sim": app["sim"],
+        "clients": len(app["clients"]), "sim": app["sim"], "net": app["net"],
     })
 
 
@@ -1990,7 +2175,7 @@ async def stop_video(app: web.Application, with_mediamtx: bool):
 
 
 VIDEO_KEYS = ("video_mode", "video_size", "video_fps", "keyframe_s", "quality", "bitrate_kbps", "picture",
-              "rotate_180")
+              "rotate_180", "rear_light")
 IMU_KEYS = ("imu_x", "imu_z", "head_x", "head_z", "auto_quality")     # applied live, no restart
 
 
@@ -2005,6 +2190,7 @@ def settings_payload() -> dict:
     return {
         **{k: CFG[k] for k in VIDEO_KEYS}, **{k: CFG[k] for k in IMU_KEYS}, "imu": imu_status(),
         "encoder": CFG["encoder"], "camera_fps": CFG["camera_fps"],
+        "target_fps": {n: cam_fps(n) for n in ("front", "rear")},
         "options": {"video_mode": ["webrtc", "mjpeg"], "video_size": SIZES,
                     "video_fps": [f for f in FPS_CHOICES if f <= CFG["camera_fps"]],
                     "keyframe_s": KEYFRAMES, "quality": list(QUALITY_PRESETS),
@@ -2059,6 +2245,8 @@ def validate_video(body: dict) -> tuple[dict, list[str]]:
             err.append('rotate_180 must be a list like ["rear"]')
     if "auto_quality" in body:
         upd["auto_quality"] = bool(body["auto_quality"])
+    if "rear_light" in body:
+        upd["rear_light"] = bool(body["rear_light"])
     for pre, what in (("imu", "bike sensor"), ("head", "helmet sensor")):
         if f"{pre}_x" in body or f"{pre}_z" in body:
             x, z = body.get(f"{pre}_x", CFG[f"{pre}_x"]), body.get(f"{pre}_z", CFG[f"{pre}_z"])
@@ -2121,8 +2309,9 @@ def auto_step_values(step: int) -> dict:
 
 def describe_video() -> str:
     br = vcfg("bitrate_kbps")
+    rear = " (rear small)" if rear_light("rear") else ""
     return (f"{vcfg('video_size')}, {vcfg('video_fps')} fps, "
-            f"{br.get('front', 0) / 1000:.1f} + {br.get('rear', 0) / 1000:.1f} Mbit/s")
+            f"{cam_kbps('front') / 1000:.1f} + {cam_kbps('rear') / 1000:.1f} Mbit/s{rear}")
 
 
 def auto_status(app) -> dict:
@@ -2181,13 +2370,14 @@ async def auto_quality_task(app: web.Application):
         if not settled:
             good_since = None
             continue
-        target_fps, trouble, all_good, hard = vcfg("video_fps"), set(), True, False
+        trouble, all_good, hard = set(), True, False
         for _t, cams, _vis in settled:
             for name, r in cams.items():
                 cam = app["cams"].get(name)
                 if cam is None or not cam.frame_time or now - cam.frame_time > 3 \
                         or now - getattr(cam, "last_start", 0.0) < 20:
                     continue                    # the camera itself is down or just restarted: not the network
+                target_fps = cam_fps(name)
                 playing, lost, fps = bool(r.get("playing")), float(r.get("lost_pct") or 0), float(r.get("fps") or 0)
                 tcp = r.get("transport") == "tcp"
                 if not playing:
@@ -2211,7 +2401,11 @@ async def auto_quality_task(app: web.Application):
                 bad_runs = 0
         else:
             bad_runs = 0
-            good_since = (good_since or now) if all_good else None
+            weak = app["net"].get("grade") in ("poor", "down")
+            good_since = (good_since or now) if all_good and not weak else None    # weak 4G: don't go up yet
+            if app["net"].get("poor_since") and now - app["net"]["poor_since"] > 8 and aq["step"] < 2:
+                await apply_auto_step(app, aq["step"] + 1, "4G signal weak: " + app["net"].get("why", ""))
+                app["net"]["poor_since"] = now                                  # at most one step per 8 s
             if good_since and aq["step"] > 0 and now - good_since >= aq["up_wait"]:
                 await apply_auto_step(app, aq["step"] - 1, "connection good again")
                 good_since = None
@@ -2241,7 +2435,7 @@ async def api_settings_post(request):
         mode_changed = old["video_mode"] != CFG["video_mode"]
         # mjpeg: only the size needs new ffmpegs (frame rate is applied live, picture in the browser)
         needs = (("video_size",) if CFG["video_mode"] == "mjpeg"
-                 else ("video_size", "video_fps", "keyframe_s", "quality", "bitrate_kbps", "picture"))
+                 else ("video_size", "video_fps", "keyframe_s", "quality", "bitrate_kbps", "picture", "rear_light"))
         restart = mode_changed or any(old[k] != CFG[k] for k in needs)
         if restart:                    # new quality chosen by hand: it is the top step, start there again
             VIDEO_OVERRIDE.clear()
@@ -2297,6 +2491,7 @@ async def start_background(app: web.Application):
     app["tasks"].append(asyncio.create_task(ui_pusher(app)))
     app["tasks"].append(asyncio.create_task(auto_quality_task(app)))
     app["tasks"].append(asyncio.create_task(camera_health_task(app)))
+    app["tasks"].append(asyncio.create_task(network_task(app)))
     if app["sim"]:
         app["tasks"].append(asyncio.create_task(simulate_head(app)))
     else:
@@ -2332,6 +2527,7 @@ def build_app(sim: bool, port: int) -> web.Application:
     app["video_state"] = {"mediamtx": None, "tasks": {}, "devices": {}, "lock": asyncio.Lock(),
                           "find_lock": asyncio.Lock(), "models": {}, "usb_reset": {}}
     app["cam_health"] = {}
+    app["net"] = {"grade": None}
     app["stop"] = threading.Event()
     app.router.add_get("/", index)
     app.router.add_get("/stream/{name}", mjpeg_stream)

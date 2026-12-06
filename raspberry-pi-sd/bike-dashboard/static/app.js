@@ -174,9 +174,26 @@ document.querySelectorAll(".cam .swap").forEach((b) => {
 applyLayout();
 
 const live = {};               // latest numbers per camera, for the settings panel
+const targetFps = (name) => (srv.target_fps && srv.target_fps[name]) || srv.video_fps;
+
+function showNet(n) {        // the "4G" pill: modem signal, internet round trip, how each viewer is connected
+  if (!n || !n.grade) return;
+  const m = n.modem || {};
+  const sig = m.rsrp != null ? `${m.rsrp.toFixed(0)} dBm` : m.bars != null ? `${m.bars} bars` : "";
+  const label = (m.type || "NET").toString().replace(/^LTE.*$/i, "4G");
+  pill("pill-net", { good: "ok", fair: "warn", poor: "bad", down: "bad" }[n.grade] || "",
+       n.grade === "down" ? `${label} OFFLINE` : [label, sig, n.rtt_ms != null ? `${n.rtt_ms} ms` : ""].filter(Boolean).join(" · "));
+  const viewers = (n.viewers || []).map((v) => `${v.name}: ${v.path}`).join("\n");
+  $("pill-net").title = [`The bike's internet: ${n.grade}${n.why ? ` (${n.why})` : ""}`,
+    m.operator ? `Operator: ${m.operator}${m.band ? `, ${m.band}` : ""}` : "",
+    viewers ? `Viewers over Tailscale:\n${viewers}` : ""].filter(Boolean).join("\n");
+}
+
 async function pollStatus() {
   try {
     const s = await (await fetch("/api/status", { cache: "no-store" })).json();
+    window.dispatchEvent(new CustomEvent("bike:status", { detail: s }));    // for tasks.js (ride track)
+    showNet(s.net);
     showImu(s.imu, s.head);
     for (const [name, c] of Object.entries(cams)) {
       const st = s.cameras[name];
@@ -191,14 +208,14 @@ async function pollStatus() {
         const down = srcDown || !c.player.playing;
         const fps = c.player.fps || (st && st.fps) || 0;
         c.box.classList.toggle("offline", down);
-        pill(`pill-${name}`, down ? "bad" : fps < 0.66 * srv.video_fps ? "warn" : "ok",
+        pill(`pill-${name}`, down ? "bad" : fps < 0.66 * targetFps(name) ? "warn" : "ok",
           `${name.toUpperCase()} ${down ? "--" : `${fps.toFixed(0)} fps · ${(c.player.kbps / 1000).toFixed(1)} Mb/s`}`
           + (useTcp ? " · TCP" : ""));
         live[name] = { fps: down ? null : fps, kbps: c.player.kbps, rtt: c.player.rtt, buffer: c.player.buffer,
                        lost: c.player.lost };
       } else {
         c.box.classList.toggle("offline", srcDown);
-        pill(`pill-${name}`, srcDown ? "bad" : st.fps < 0.66 * srv.video_fps ? "warn" : "ok",
+        pill(`pill-${name}`, srcDown ? "bad" : st.fps < 0.66 * targetFps(name) ? "warn" : "ok",
           `${name.toUpperCase()} ${srcDown ? "--" : st.fps.toFixed(0) + " fps"}`);
         if (c.wasDown && !srcDown) c.load();     // camera came back → reconnect the <img>
         c.wasDown = srcDown;
@@ -264,7 +281,7 @@ const PRESETS = {
               keyframe_s: 2, quality: "best" },
 };
 const SEND_KEYS = ["video_mode", "video_size", "video_fps", "keyframe_s", "quality", "bitrate_kbps", "picture",
-                   "rotate_180", "imu_x", "imu_z", "head_x", "head_z", "auto_quality"];
+                   "rotate_180", "imu_x", "imu_z", "head_x", "head_z", "auto_quality", "rear_light"];
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const fmtPic = {
   brightness: (v) => (v > 0 ? "+" : "") + v.toFixed(2), contrast: (v) => "×" + v.toFixed(2),
@@ -300,6 +317,7 @@ function showDraft() {
   $("s-key").value = String(draft.keyframe_s);
   $("s-quality").value = draft.quality;
   $("s-auto").checked = draft.auto_quality !== false;
+  $("s-rearlight").checked = draft.rear_light !== false;
   for (const cam of ["front", "rear"]) {
     $(`s-br-${cam}`).value = draft.bitrate_kbps[cam];
     $(`o-br-${cam}`).textContent = `${(draft.bitrate_kbps[cam] / 1000).toFixed(1)} Mbit/s`;
@@ -360,6 +378,7 @@ $("s-fps").onchange = (e) => { draft.video_fps = Number(e.target.value); showDra
 $("s-key").onchange = (e) => { draft.keyframe_s = Number(e.target.value); showDraft(); };
 $("s-quality").onchange = (e) => { draft.quality = e.target.value; showDraft(); };
 $("s-auto").onchange = (e) => { draft.auto_quality = e.target.checked; showDraft(); };
+$("s-rearlight").onchange = (e) => { draft.rear_light = e.target.checked; showDraft(); };
 for (const cam of ["front", "rear"]) {
   $(`s-br-${cam}`).oninput = (e) => { draft.bitrate_kbps[cam] = Number(e.target.value); showDraft(); };
 }
@@ -627,7 +646,7 @@ function onHead(m) {
 
 // ============================== EVENTS ==============================
 const ICON = { bump: "〰️", jolt: "💥", hard_brake: "🛑", emergency_stop: "🚨", stop: "⏸️", fall: "⚠️",
-               head_check: "👀", eyes_off: "🙈", camera: "📷", power: "⚡" };
+               head_check: "👀", eyes_off: "🙈", camera: "📷", power: "⚡", network: "📶" };
 const COLOR = { info: "#4cc9f0", warn: "#d29922", alarm: "#f85149" };
 let soundOn = false, audioCtx = null;
 

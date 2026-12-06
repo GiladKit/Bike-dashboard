@@ -101,7 +101,14 @@
                                                    `${S.id}_session.json`);
 
   // ============================== MARKS ==============================
-  const tel = { speed: null, lat: null, lon: null, roll: null, longg: null, head: 0, gps: 0 };
+  const tel = { speed: null, lat: null, lon: null, roll: null, longg: null, head: 0, gps: 0,
+                rsrp: null, sinr: null, rtt: null };
+  window.addEventListener("bike:status", (ev) => {     // the 4G link, every 2 s (from app.js)
+    const n = ev.detail && ev.detail.net;
+    tel.rsrp = n && n.modem ? n.modem.rsrp ?? null : null;
+    tel.sinr = n && n.modem ? n.modem.sinr ?? null : null;
+    tel.rtt = n ? n.rtt_ms ?? null : null;
+  });
   let lastTrack = 0;
 
   function addMark(kind, extra) {
@@ -144,7 +151,8 @@
     if (S && now - lastTrack >= 500) {        // 2 samples a second for the review page
       lastTrack = now;
       const r = (v, d) => (v == null ? null : +Number(v).toFixed(d));
-      S.track.push([now, r(tel.lat, 6), r(tel.lon, 6), r(tel.speed, 1), r(tel.roll, 1), r(tel.longg, 2), tel.head]);
+      S.track.push([now, r(tel.lat, 6), r(tel.lon, 6), r(tel.speed, 1), r(tel.roll, 1), r(tel.longg, 2), tel.head,
+                    tel.rsrp, tel.sinr, tel.rtt]);          // + the 4G link: RSRP dBm, SINR dB, round trip ms
       clearTimeout(lsTimer); lsTimer = setTimeout(saveLocal, 5000);
     }
   }

@@ -218,7 +218,7 @@
   const $ = (id) => document.getElementById(id);
   const CAMS = ["front", "rear"];
   const ICON = { bump: "〰️", jolt: "💥", hard_brake: "🛑", emergency_stop: "🚨", stop: "⏸️", fall: "⚠️",
-                 head_check: "👀", eyes_off: "🙈", camera: "📷", power: "⚡" };
+                 head_check: "👀", eyes_off: "🙈", camera: "📷", power: "⚡", network: "📶" };
   const MINOR = new Set(["stop", "head_check", "bump"]);
   const pad = (n, w = 2) => String(n).padStart(w, "0");
   const clock = (t) => { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
@@ -403,7 +403,7 @@
     if (missing.length) toast(`חסרים ${missing.length} קבצי וידאו: ${missing.slice(0, 3).join(", ")}${missing.length > 3 ? "…" : ""}`, true);
   }
 
-  // ---- telemetry lookups (track rows: [time, lat, lon, speed, roll, long_g, helmet sensor on]) ----
+  // ---- telemetry lookups (track rows: [time, lat, lon, speed, roll, long_g, helmet sensor on, 4G rsrp, sinr, rtt ms]) ----
   function idxAt(t) {
     const a = R.s.track; let lo = 0, hi = a.length - 1;
     if (hi < 0) return -1;
@@ -683,7 +683,8 @@
     $("clock").innerHTML = `<b>${clock(P.t)}</b> <span>+${dur(P.t - R.t0)} / ${dur(R.t1 - R.t0)}</span>`;
     const s = sampleAt(P.t);
     const hud = s ? `<span><b>${fmt(s[3])}</b> קמ״ש</span><span>הטיה <b>${fmt(s[4] == null ? null : Math.abs(s[4]))}°</b>${s[4] > 2 ? " ימ׳" : s[4] < -2 ? " שמ׳" : ""}</span>` +
-      `<span><b>${fmt(s[5], 2)}</b> g</span>` : "";
+      `<span><b>${fmt(s[5], 2)}</b> g</span>` +
+      (s[7] != null || s[9] != null ? `<span>4G <b>${fmt(s[7])}</b> dBm${s[9] != null ? ` · ${s[9]} ms` : ""}</span>` : "") : "";
     if (hud !== lastHud) { $("hud").innerHTML = hud; $("hud").dir = "rtl"; lastHud = hud; }
     // the mark being watched: the latest one whose replay window holds the current time
     let cur = null;
